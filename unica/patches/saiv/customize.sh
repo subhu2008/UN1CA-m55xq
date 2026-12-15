@@ -169,8 +169,11 @@ if [[ "$(GET_FLOATING_FEATURE_CONFIG "SEC_FLOATING_FEATURE_CAMERA_DOCUMENTSCAN_S
                 [ "$TARGET_PLATFORM_SDK_VERSION" -lt "$SOURCE_PLATFORM_SDK_VERSION" ]; then
             ADD_TO_WORK_DIR "$SOURCE_FIRMWARE" \
                 "system" "system/saiv/image_understanding/db/smartscan_rectifier/deep_dewarp_cnn.sni" 0 0 644 "u:object_r:system_file:s0"
-            ADD_TO_WORK_DIR "$SOURCE_FIRMWARE" \
-                "vendor" "saiv/image_understanding/db/smartscan_rectifier/deep_dewarp_cnn.onnx" 0 0 644 "u:object_r:vendor_snap_file:s0"
+            # Newer sources (e.g. Galaxy S24) ship the dewarp model in /system only
+            if [ -f "$FW_DIR/$SOURCE_FIRMWARE_PATH/vendor/saiv/image_understanding/db/smartscan_rectifier/deep_dewarp_cnn.onnx" ]; then
+                ADD_TO_WORK_DIR "$SOURCE_FIRMWARE" \
+                    "vendor" "saiv/image_understanding/db/smartscan_rectifier/deep_dewarp_cnn.onnx" 0 0 644 "u:object_r:vendor_snap_file:s0"
+            fi
         fi
     else
         if [ -d "$WORK_DIR/system/system/saiv/image_understanding/db/smartscan_rectifier" ]; then

@@ -1,0 +1,4 @@
+id=cleanup
+name=Stock vendor cleanup
+author=m55xq
+description=Removes stock vendor leftovers the image build cannot handle.

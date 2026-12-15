@@ -311,6 +311,27 @@ ADD_TO_WORK_DIR()
         fi
     fi
 
+    # Parent directories created by mkdir -p above (e.g. a source-only subfolder added on top
+    # of a target folder) need metadata too, or the image build fails on them.
+    local PARENT="${ENTRY%/*}"
+    while [[ "$PARENT" == */* ]]; do
+        if ! grep -q -F "$PARENT " "$WORK_DIR/configs/fs_config-$PARTITION" 2> /dev/null; then
+            if grep -q -F "$PARENT " "$SOURCE/fs_config-$PARTITION" 2> /dev/null; then
+                grep -F "$PARENT " "$SOURCE/fs_config-$PARTITION" | head -n 1 >> "$WORK_DIR/configs/fs_config-$PARTITION"
+            else
+                echo "$PARENT 0 $([[ "$PARTITION" == "vendor" ]] && echo 2000 || echo 0) 755 capabilities=0x0" >> "$WORK_DIR/configs/fs_config-$PARTITION"
+            fi
+        fi
+        if ! grep -q -F "/$(_HANDLE_SPECIAL_CHARS "$PARENT") " "$WORK_DIR/configs/file_context-$PARTITION" 2> /dev/null; then
+            if grep -q -F "/$(_HANDLE_SPECIAL_CHARS "$PARENT") " "$SOURCE/file_context-$PARTITION" 2> /dev/null; then
+                grep -F "/$(_HANDLE_SPECIAL_CHARS "$PARENT") " "$SOURCE/file_context-$PARTITION" | head -n 1 >> "$WORK_DIR/configs/file_context-$PARTITION"
+            else
+                echo "/$(_HANDLE_SPECIAL_CHARS "$PARENT") $(_GET_SELINUX_LABEL "$PARTITION" "/$PARENT")" >> "$WORK_DIR/configs/file_context-$PARTITION"
+            fi
+        fi
+        PARENT="${PARENT%/*}"
+    done
+
     if [ -d "$TARGET_FILE" ]; then
         local FILES
         FILES="$(find "${SOURCE_FILE%/.}")"

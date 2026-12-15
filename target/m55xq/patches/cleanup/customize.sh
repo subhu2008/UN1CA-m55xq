@@ -1,0 +1,220 @@
+
+# The ported system image is 64-bit only: it has no /system/bin/linker, no
+# app_process32 and no /system/lib. Stock M55's /vendor/etc/init/boringssl_self_test.rc
+# starts /vendor/bin/boringssl_self_test32 on "early-init && property:ro.product.cpu.abilist32=*",
+# and since that binary needs the 32-bit linker, exec fails and init reboots with
+# "reboot,boringssl-self-check-failed". ro.product.cpu.abilist32 is derived by init
+# from ro.<partition>.product.cpu.abilist32 (product > odm > vendor > system), so
+# declaring the plain 64-bit-only list explicitly suppresses the 32-bit tests.
+SET_PROP "vendor" "ro.zygote" "zygote64"
+SET_PROP "vendor" "ro.product.cpu.abilist" "arm64-v8a"
+SET_PROP "vendor" "ro.product.cpu.abilist64" "arm64-v8a"
+
+# init sets ro.product.cpu.abilist32 to '' and "property:...=*" still matches an empty
+# value, so the 32-bit vendor self test runs anyway and fails without a 32-bit linker
+# (reboot,boringssl-self-check-failed). Drop the 32-bit trigger from the vendor rc.
+LOG "- Removing 32-bit boringssl self test trigger from /vendor/etc/init/boringssl_self_test.rc"
+EVAL "sed -i '/^on early-init && property:ro.product.cpu.abilist32=\\*\$/,+1d' \"$WORK_DIR/vendor/etc/init/boringssl_self_test.rc\""
+
+# The stock M55 vendor ships an empty directory literally named '""' in /vendor/lib
+# with no fs_config entry, which makes the vendor image build fail.
+if [ -d "$WORK_DIR/vendor/lib/\"\"" ]; then
+    LOG "- Deleting empty /vendor/lib/\"\" directory"
+    EVAL "rmdir \"$WORK_DIR/vendor/lib/\\\"\\\"\""
+fi
+
+# platform/sm8450/patches/tee swaps in Galaxy S22 Android 15 TEE blobs. The M55 is a JDM
+# device with its own KeyMint/Gatekeeper TAs: the S22 libskeymint_cli.so needs
+# libhermes_cred.so and lacks nwd_jdm_key_init, so keymint-service fails to link and
+# keystore2 (and vold/FBE) never comes up. Put the stock M55 blobs back.
+for f in "lib/libsecfr_engine.so" "lib64/libhwvault.so" "lib64/libsecfr_engine.so" \
+        "lib64/libskeymint_cli.so" "lib64/hw/gatekeeper.mdfpp.so"; do
+    if [ -f "$FW_DIR/SM-M556E_CAU/vendor/$f" ]; then
+        ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "vendor" "$f" 0 0 644 "u:object_r:vendor_file:s0"
+    else
+        DELETE_FROM_WORK_DIR "vendor" "$f"
+    fi
+done
+
+# The system is 64-bit only: drop the 32-bit ABIs from vendor/odm, otherwise
+# system_server looks for a secondary (32-bit) zygote and crashes on boot completion.
+SET_PROP "vendor" "ro.vendor.product.cpu.abilist" "arm64-v8a"
+SET_PROP "vendor" "ro.vendor.product.cpu.abilist32" ""
+SET_PROP "odm" "ro.odm.product.cpu.abilist" "arm64-v8a"
+SET_PROP "odm" "ro.odm.product.cpu.abilist32" ""
+
+# M55 is dual SIM (dsds) in one tray: UiccController sizes its slot arrays from
+# ro.telephony.sim_slots.count (default 1; has no vendor property context, so set it on product) and com.android.phone crashes with index 1.
+SET_PROP "product" "ro.telephony.sim_slots.count" "2"
+
+# Disable LE Audio / BAP / ASHA / CSIP / HAP / MCP / CCP / VCP / BAS profiles unsupported by M55 BT HAL
+# (otherwise com.android.bluetooth aborts in broadcaster.cc: HAL requirements not met).
+for p in asha.central bap.broadcast.assist bap.broadcast.source bap.unicast.client \
+        bas.client csip.set_coordinator hap.client mcp.server ccp.server vcp.controller; do
+    SET_PROP "product" "bluetooth.profile.$p.enabled" "false"
+done
+
+# Force software A2DP encoding on both system and vendor (vendor's persist.bluetooth.a2dp_offload.disabled=false
+# otherwise overrides system's persist.* prop, and QTI btif_a2dp_audio_interface aborts with btAudio == nullptr).
+SET_PROP "system" "ro.bluetooth.a2dp_offload.supported" "false"
+SET_PROP "system" "persist.bluetooth.a2dp_offload.disabled" "true"
+SET_PROP "vendor" "ro.bluetooth.a2dp_offload.supported" "false"
+SET_PROP "vendor" "persist.bluetooth.a2dp_offload.disabled" "true"
+SET_PROP "vendor" "vendor.audio.feature.a2dp_offload.enable" "false"
+
+# ssgqmigd and android.hardware.media.omx@1.0-service are 32-bit vendor binaries (/system/bin/linker),
+# which cannot exec on the 64-bit-only S24 system and otherwise restart-loop every 5s.
+if ! grep -q -A 5 "^service ssgqmigd " "$WORK_DIR/vendor/etc/init/hw/init.qcom.rc" | grep -q "disabled"; then
+    LOG "- Disabling 32-bit ssgqmigd service in /vendor/etc/init/hw/init.qcom.rc"
+    EVAL "sed -i '/^service ssgqmigd /a\\    disabled' \"$WORK_DIR/vendor/etc/init/hw/init.qcom.rc\""
+fi
+if [ -f "$WORK_DIR/vendor/etc/init/android.hardware.media.omx@1.0-service.rc" ]; then
+    LOG "- Removing 32-bit vendor.media.omx init rc"
+    DELETE_FROM_WORK_DIR "vendor" "etc/init/android.hardware.media.omx@1.0-service.rc"
+fi
+for m in "$WORK_DIR/vendor/etc/vintf"/manifest_*.xml; do
+    if [ -f "$m" ] && grep -q "android.hardware.media.omx" "$m"; then
+        EVAL "python3 -c '
+import xml.etree.ElementTree as ET, sys
+p = sys.argv[1]
+tree = ET.parse(p)
+root = tree.getroot()
+for hal in list(root.findall(\"hal\")):
+    name = hal.find(\"name\")
+    if name is not None and name.text == \"android.hardware.media.omx\":
+        root.remove(hal)
+tree.write(p, encoding=\"utf-8\", xml_declaration=True)
+' \"$m\""
+    fi
+done
+
+# Replace S24/r9qxxx camera with stock M55 SamSungCamera (same SDK 36, no camera-feature.xml)
+if [ -d "$WORK_DIR/system/system/priv-app/SamsungCamera" ]; then
+    DELETE_FROM_WORK_DIR "system" "system/priv-app/SamsungCamera"
+fi
+if [ -f "$WORK_DIR/system/system/cameradata/camera-feature.xml" ]; then
+    DELETE_FROM_WORK_DIR "system" "system/cameradata/camera-feature.xml"
+fi
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/SamSungCamera/SamSungCamera.apk" 0 0 644 "u:object_r:system_file:s0"
+for cam_lib in \
+    libArcFilter.so libArcFilterCapture.so libArcFilterPreview.so \
+    libArcPortraitFilterCaptureJNI.so libArcPortraitFilterPreviewJNI.so \
+    libArcSoftSpotlight.so libArcStickerEngine.so libHQFilter.so libHQShot.so \
+    libamipengine.so libarcsoft_aiscenedetection.so libarcsoft_beautyshot.so \
+    libarcsoft_dehaze.so libarcsoft_dualcam_refocus_image.so libarcsoft_funnyface.so \
+    libarcsoft_hdr_detection.so libarcsoft_high_dynamic_range.so libarcsoft_low_light_shot.so \
+    libarcsoft_panorama.so libarcsoft_portrait_distortion_correction.so \
+    libarcsoft_portraitlight_image.so libarcsoft_qnnhtp.so libarcsoft_scbokeh_image.so \
+    libarcsoft_singlecam_bokeh.so libcaf.so libc++_shared.so libectcore.so libgrdm.so \
+    libjni_cpuutil_custom.so libjni_hperf_controller_custom.so libjni_imageutil_custom.so \
+    libjni_mfnr_arcsoft.so libjni_mp_imageutil.so libjni_palmselfie.so \
+    libjni_snapcammosaic_custom.so libjni_snapcamtinyplanet_custom.so libmmkv.so \
+    libpalmMobileDetectorFull.camera.samsung.so libshotsuggestions.arcsoft.so; do
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/$cam_lib" 0 0 644 "u:object_r:system_lib_file:s0"
+done
+
+# Use stock M55 Bluetooth APEX (same SDK 36, built for vendor.samsung.hardware.bluetooth.audio@2.1)
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/apex/com.android.bt.apex" 0 0 644 "u:object_r:system_file:s0"
+
+# Use stock M55 BiometricSetting (JDM optical FOD without /sys/class/lcd/panel)
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/BiometricSetting/BiometricSetting.apk" 0 0 644 "u:object_r:system_file:s0"
+
+# Use stock M55 BlueLightFilter (Eye Comfort toggle compatible with MDNIE_MODE=0 / ColorDisplayManager)
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/BlueLightFilter/BlueLightFilter.apk" 0 0 644 "u:object_r:system_file:s0"
+
+# Use stock M55 audio effects model, SoundAlive_B, SoundBooster, Dolby DAP, and server-side audio stack
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/etc/audio_effects_model.xml" 0 0 644 "u:object_r:system_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/SoundAlive_B/SoundAlive_B.apk" 0 0 644 "u:object_r:system_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/bin/audioserver" 0 2000 755 "u:object_r:audioserver_exec:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libaudiosaplus_sec.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libsamsungSoundbooster_plus.so" 0 0 644 "u:object_r:system_lib_file:s0"
+for aud_lib in \
+    android.media.audiopolicy-aconfig-cc.so audioflinger-aidl-cpp.so \
+    audiopolicy-aidl-cpp.so audiopolicy-types-aidl-cpp.so \
+    libaudioflinger.so libaudioflinger_datapath.so libaudioflinger_fastpath.so \
+    libaudioflinger_timing.so libaudioflinger_utils.so libaudiohal.so \
+    libaudiohal@6.0.so libaudiohal@7.0.so libaudiohal@7.1.so libaudiohal@aidl.so \
+    libaudiohal_deathhandler.so libaudiopolicy.so libaudiopolicycomponents.so \
+    libaudiopolicyenginedefault.so libaudiopolicymanagerdefault.so \
+    libparam_A55_250328.so libsecaudiohal.so libsecaudiohal@1.0.so \
+    libsecaudiohalproxy_system.so libswdap_legacy.so; do
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/$aud_lib" 0 0 644 "u:object_r:system_lib_file:s0"
+done
+SET_PROP "system" "media.extractor.sec.dolby-lib-version" "3.10"
+if [ -f "$WORK_DIR/system/system/etc/public.libraries-audio.samsung.txt" ]; then
+    DELETE_FROM_WORK_DIR "system" "system/etc/public.libraries-audio.samsung.txt"
+fi
+
+# Ensure M55 NFC service, overlay, native libraries, and chipname prop are present
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/SecNfc/SecNfc.apk" 0 0 644 "u:object_r:system_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/app/NfcRROverlayDefault/NfcRROverlayDefault.apk" 0 0 644 "u:object_r:system_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libnfc-nci.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libnfc_nci_jni.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libnfc_vendor_extn.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/android.hardware.secure_element@1.0.so" 0 0 644 "u:object_r:system_lib_file:s0"
+SET_PROP "vendor" "ro.vendor.nfc.feature.chipname" "SLSI"
+
+# DeX touchpad & second display swipe fix (M55 inputflinger + inputreader)
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libinputflinger.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libinputreader.so" 0 0 644 "u:object_r:system_lib_file:s0"
+
+# NFC tag system dispatch fix (M55 Tag.apk)
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/Tag/Tag.apk" 0 0 644 "u:object_r:system_file:s0"
+
+# M55 Camera document scan / noteengine libs + cameraserver + client/metadata libs
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/bin/cameraserver" 0 2000 755 "u:object_r:cameraserver_exec:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera_metadata.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera_client.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera2ndk.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libnoteengine.so" 0 0 644 "u:object_r:system_lib_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libnoteengine_jni.so" 0 0 644 "u:object_r:system_lib_file:s0"
+
+# M55 has SD card slot (S24 has nosdcard)
+SET_PROP "system" "ro.build.characteristics" "phone"
+SET_PROP "product" "ro.build.characteristics" "phone"
+
+# M55 camera props & floating_feature alignment
+SET_PROP "system" "vendor.camera.expose.aux" "1"
+SET_FLOATING_FEATURE_CONFIG "SEC_FLOATING_FEATURE_CAMERA_CONFIG_ACTION_CLASSIFIER" "--delete"
+SET_FLOATING_FEATURE_CONFIG "SEC_FLOATING_FEATURE_CAMERA_CONFIG_MYFILTER" "0,0,0"
+SET_FLOATING_FEATURE_CONFIG "SEC_FLOATING_FEATURE_CAMERA_CONFIG_STRIDE_OCR_VERSION" "None"
+SET_FLOATING_FEATURE_CONFIG "SEC_FLOATING_FEATURE_CAMERA_DOCUMENTSCAN_SOLUTIONS" "--delete"
+SET_FLOATING_FEATURE_CONFIG "SEC_FLOATING_FEATURE_CAMERA_SUPPORT_CONTROLLING_WATCH" "--delete"
+
+# M55 OTG / usb_notify sysfs permissions (missing in S24 init.rc)
+if ! grep -q "/sys/class/usb_notify/usb_control/usb_sl" "$WORK_DIR/system/system/etc/init/hw/init.rc"; then
+    sed -i '/# Permissions for Charging/i \
+    # usb disable\
+    chown system usb /sys/class/usb_notify/usb_control/disable\
+    chmod 0664 /sys/class/usb_notify/usb_control/disable\
+\
+    # usb usb_data_enabled\
+    chown root system /sys/class/usb_notify/usb_control/usb_data_enabled\
+    chmod 0664 /sys/class/usb_notify/usb_control/usb_data_enabled\
+\
+    # usb hw param\
+    chown system usb /sys/class/usb_notify/usb_control/usb_hw_param\
+    chmod 0664 /sys/class/usb_notify/usb_control/usb_hw_param\
+    chown system usb /sys/class/usb_notify/usb_control/hw_param\
+    chmod 0664 /sys/class/usb_notify/usb_control/hw_param\
+\
+    # usb whitelist\
+    chown system usb /sys/class/usb_notify/usb_control/whitelist_for_mdm\
+    chmod 0664 /sys/class/usb_notify/usb_control/whitelist_for_mdm\
+\
+    # usb screen lock\
+    chown system usb /sys/class/usb_notify/usb_control/usb_sl\
+    chmod 0664 /sys/class/usb_notify/usb_control/usb_sl\
+' "$WORK_DIR/system/system/etc/init/hw/init.rc"
+fi
+
+# DeX TouchPad uinput daemon (M55 kernel lacks sec_touchpad driver)
+cp -f "$SRC_DIR/target/m55xq/patches/cleanup/files/sec_touchpad" "$WORK_DIR/system/system/bin/sec_touchpad"
+cat > "$WORK_DIR/system/system/etc/init/sec_touchpad.rc" << "EOF"
+service sec_touchpad /system/bin/sec_touchpad
+    class main
+    user uhid
+    group uhid
+EOF
+SET_METADATA "system" "system/bin/sec_touchpad" 0 2000 755 "u:object_r:virtual_touchpad_exec:s0"
+SET_METADATA "system" "system/etc/init/sec_touchpad.rc" 0 0 644 "u:object_r:system_file:s0"

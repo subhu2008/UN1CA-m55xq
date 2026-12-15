@@ -1,0 +1,4 @@
+id=fingerprint
+name=M55 optical fingerprint fixes
+author=m55xq
+description=Fixes SemBiometricFeature, white optical illumination color, and optical sensorType in framework/services.

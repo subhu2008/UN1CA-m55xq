@@ -1,0 +1,4 @@
+id=bootdebug
+name=Temporary boot debug
+author=m55xq
+description=Dumps logcat/kmsg to /metadata/un1ca and force-provisions the ported ROM.
