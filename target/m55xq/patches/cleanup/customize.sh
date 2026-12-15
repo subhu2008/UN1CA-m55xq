@@ -218,3 +218,56 @@ service sec_touchpad /system/bin/sec_touchpad
 EOF
 SET_METADATA "system" "system/bin/sec_touchpad" 0 2000 755 "u:object_r:virtual_touchpad_exec:s0"
 SET_METADATA "system" "system/etc/init/sec_touchpad.rc" 0 0 644 "u:object_r:system_file:s0"
+
+# Route SemMdnieManagerService.setNightMode() to AOSP ColorDisplayService (M55 has no /sys/class/mdnie)
+DECODE_APK "system" "system/framework/services.jar"
+python3 - "$APKTOOL_DIR/system/framework/services.jar/smali_classes2/com/samsung/android/hardware/display/SemMdnieManagerService.smali" << 'PYEOF'
+import re, sys
+path = sys.argv[1]
+txt = open(path, "r").read()
+new_method = """.method public final setNightMode(ZI)Z
+    .locals 4
+
+    iget-object v0, p0, Lcom/samsung/android/hardware/display/SemMdnieManagerService;->mContext:Landroid/content/Context;
+
+    invoke-virtual {v0}, Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;
+
+    move-result-object v0
+
+    const/4 v1, -0x2
+
+    const-string/jumbo v2, "night_display_activated"
+
+    invoke-static {v0, v2, p1, v1}, Landroid/provider/Settings$Secure;->putIntForUser(Landroid/content/ContentResolver;Ljava/lang/String;II)Z
+
+    if-eqz p1, :cond_0
+
+    const/16 v2, 0x1194
+
+    mul-int/lit16 v3, p2, 0xfa
+
+    sub-int/2addr v2, v3
+
+    const/16 v3, 0x708
+
+    invoke-static {v2, v3}, Ljava/lang/Math;->max(II)I
+
+    move-result v2
+
+    const-string/jumbo v3, "night_display_color_temperature"
+
+    invoke-static {v0, v3, v2, v1}, Landroid/provider/Settings$Secure;->putIntForUser(Landroid/content/ContentResolver;Ljava/lang/String;II)Z
+
+    :cond_0
+    iput-boolean p1, p0, Lcom/samsung/android/hardware/display/SemMdnieManagerService;->mNightMode:Z
+
+    iput p2, p0, Lcom/samsung/android/hardware/display/SemMdnieManagerService;->mNightModeIndex:I
+
+    const/4 v0, 0x1
+
+    return v0
+.end method"""
+out, n = re.subn(r'\.method public final setNightMode\(ZI\)Z.*?\.end method', new_method, txt, count=1, flags=re.S)
+assert n == 1, f"Expected 1 setNightMode replacement, got {n}"
+open(path, "w").write(out)
+PYEOF
