@@ -1,0 +1,4 @@
+id=kernel
+name=BakaSU kernel & patched vendor images
+author=m55xq
+description=Includes BakaSU 5.10.240 kernel Image, patched vendor_boot.img, and patched vendor_dlkm.img.
