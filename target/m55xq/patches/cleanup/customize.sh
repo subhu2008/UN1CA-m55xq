@@ -123,6 +123,8 @@ ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/BiometricSetting/Bi
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/BlueLightFilter/BlueLightFilter.apk" 0 0 644 "u:object_r:system_file:s0"
 
 # Use stock M55 audio effects model, SoundAlive_B, SoundBooster, Dolby DAP, and server-side audio stack
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/etc/audio_effects.xml" 0 0 644 "u:object_r:system_file:s0"
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/etc/audio_effects_common.conf" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/etc/audio_effects_model.xml" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/SoundAlive_B/SoundAlive_B.apk" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/bin/audioserver" 0 2000 755 "u:object_r:audioserver_exec:s0"
@@ -131,13 +133,15 @@ ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libsamsungSoundbooster
 for aud_lib in \
     android.media.audiopolicy-aconfig-cc.so audioflinger-aidl-cpp.so \
     audiopolicy-aidl-cpp.so audiopolicy-types-aidl-cpp.so \
+    effect-aidl-cpp.so lib_soundaliveresampler.so \
     libaudioflinger.so libaudioflinger_datapath.so libaudioflinger_fastpath.so \
     libaudioflinger_timing.so libaudioflinger_utils.so libaudiohal.so \
     libaudiohal@6.0.so libaudiohal@7.0.so libaudiohal@7.1.so libaudiohal@aidl.so \
     libaudiohal_deathhandler.so libaudiopolicy.so libaudiopolicycomponents.so \
     libaudiopolicyenginedefault.so libaudiopolicymanagerdefault.so \
-    libparam_A55_250328.so libsecaudiohal.so libsecaudiohal@1.0.so \
-    libsecaudiohalproxy_system.so libswdap_legacy.so; do
+    libcorefx.so liblegacyeffects.so libparam_A55_250328.so \
+    libsecaudiohal.so libsecaudiohal@1.0.so libsecaudiohalproxy_system.so \
+    libsecaudioinfo.so libswdap_legacy.so libvoicechanger.so libvolumemonitor_score.so; do
     ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/$aud_lib" 0 0 644 "u:object_r:system_lib_file:s0"
 done
 SET_PROP "system" "media.extractor.sec.dolby-lib-version" "3.10"
