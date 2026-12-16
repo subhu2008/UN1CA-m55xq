@@ -39,13 +39,18 @@ BUILD_APKS()
 
 GET_WORK_DIR_HASH()
 {
+    local HASH
+
     if [ "${TARGET_PLATFORM//none/}" ] && [ -d "$SRC_DIR/platform/$TARGET_PLATFORM" ]; then
-        find "$SRC_DIR/unica" "$SRC_DIR/platform/$TARGET_PLATFORM" "$SRC_DIR/target/$TARGET_CODENAME" -type f -print0 | \
-            sort -z | xargs -0 sha1sum | sha1sum | cut -d " " -f 1
+        HASH="$(find "$SRC_DIR/unica" "$SRC_DIR/platform/$TARGET_PLATFORM" "$SRC_DIR/target/$TARGET_CODENAME" -type f -print0 | \
+            sort -z | xargs -0 sha1sum | sha1sum | cut -d " " -f 1)"
     else
-        find "$SRC_DIR/unica" "$SRC_DIR/target/$TARGET_CODENAME" -type f -print0 | \
-            sort -z | xargs -0 sha1sum | sha1sum | cut -d " " -f 1
+        HASH="$(find "$SRC_DIR/unica" "$SRC_DIR/target/$TARGET_CODENAME" -type f -print0 | \
+            sort -z | xargs -0 sha1sum | sha1sum | cut -d " " -f 1)"
     fi
+
+    # Include the variant/firmware so switching variant or updating the stock firmware rebuilds
+    echo "${TARGET_VARIANT:-default}-${TARGET_FIRMWARE}-$HASH"
 }
 
 PREPARE_SCRIPT()
@@ -167,6 +172,9 @@ fi
 
 if $BUILD_TARGET_FILES || $BUILD_FLASHABLE_ZIP; then
     ZIP_FILE_NAME="${TARGET_CODENAME}_"
+    if [ "$TARGET_VARIANT" ] && [ "$TARGET_VARIANT" != "m55" ]; then
+        ZIP_FILE_NAME="${TARGET_CODENAME}-${TARGET_VARIANT}_"
+    fi
     if [ "$(GET_PROP "system" "ro.unica.version")" ]; then
         ZIP_FILE_NAME+="$(GET_PROP "system" "ro.unica.version")"
     else

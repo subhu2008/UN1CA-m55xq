@@ -23,13 +23,14 @@ if [ -d "$WORK_DIR/vendor/lib/\"\"" ]; then
     EVAL "rmdir \"$WORK_DIR/vendor/lib/\\\"\\\"\""
 fi
 
-# platform/sm8450/patches/tee swaps in Galaxy S22 Android 15 TEE blobs. The M55 is a JDM
-# device with its own KeyMint/Gatekeeper TAs: the S22 libskeymint_cli.so needs
+# platform/sm8450/patches/tee swaps in Galaxy S22 Android 15 TEE blobs. The M55/F55 are JDM
+# devices with their own KeyMint/Gatekeeper TAs: the S22 libskeymint_cli.so needs
 # libhermes_cred.so and lacks nwd_jdm_key_init, so keymint-service fails to link and
-# keystore2 (and vold/FBE) never comes up. Put the stock M55 blobs back.
+# keystore2 (and vold/FBE) never comes up. Put the stock M55/F55 blobs back.
+TARGET_FIRMWARE_PATH="$(cut -d "/" -f 1,2 -s <<< "$TARGET_FIRMWARE" | tr "/" "_")"
 for f in "lib/libsecfr_engine.so" "lib64/libhwvault.so" "lib64/libsecfr_engine.so" \
         "lib64/libskeymint_cli.so" "lib64/hw/gatekeeper.mdfpp.so"; do
-    if [ -f "$FW_DIR/SM-M556E_CAU/vendor/$f" ]; then
+    if [ -f "$FW_DIR/$TARGET_FIRMWARE_PATH/vendor/$f" ]; then
         ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "vendor" "$f" 0 0 644 "u:object_r:vendor_file:s0"
     else
         DELETE_FROM_WORK_DIR "vendor" "$f"

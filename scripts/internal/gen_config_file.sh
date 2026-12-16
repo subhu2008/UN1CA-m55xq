@@ -81,6 +81,8 @@ fi
 #   [SOURCE/TARGET]_FIRMWARE
 #     String containing the source/target device firmware to use in the format of "Model number/CSC/IMEI".
 #     IMEI number is necessary to fetch the firmware from FUS, alternatively the device serial number can be used.
+#     An optional firmware version can be appended in the format "Model number/CSC/IMEI/PDA/CSC/MODEM" to pin
+#     the exact build to download instead of the latest one available in FUS.
 #
 #   [SOURCE/TARGET]_EXTRA_FIRMWARES
 #     If defined, this set of extra devices firmwares will be downloaded/extracted when running `download_fw`/`extract_fw`
@@ -482,6 +484,7 @@ fi
     GET_BUILD_VAR "SOURCE_PRODUCT_SHIPPING_API_LEVEL"
     GET_BUILD_VAR "SOURCE_BOARD_API_LEVEL"
     GET_BUILD_VAR "TARGET_NAME"
+    echo "TARGET_VARIANT=\"${TARGET_VARIANT:-}\""
     GET_BUILD_VAR "TARGET_CODENAME"
     GET_BUILD_VAR "TARGET_PLATFORM" "none"
     if [ "${#TARGET_ASSERT_MODEL[@]}" -ge 1 ]; then

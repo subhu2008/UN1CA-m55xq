@@ -43,20 +43,31 @@ jobs:
       - name: Generate CI matrix
         id: generate-matrix
         run: |
-          matrix="$(find target -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
-            | sort | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+          matrix="$({
+            while IFS= read -r target; do
+              case "$target" in
+                m55xq)
+                  printf '{"target":"m55xq","variant":"m55","name":"m55xq-m55"}\n'
+                  printf '{"target":"m55xq","variant":"f55","name":"m55xq-f55"}\n'
+                  ;;
+                *)
+                  printf '{"target":"%s","variant":"","name":"%s"}\n' "$target" "$target"
+                  ;;
+              esac
+            done < <(find target -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+          } | jq -s -c .)"
           echo "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build
+    name: Build (${{ matrix.name }})
     needs: [shellcheck, generate-matrix]
     runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(needs.generate-matrix.outputs.matrix) }}
+        include: ${{ fromJSON(needs.generate-matrix.outputs.matrix) }}
 
     steps:
       - name: Checkout repo
@@ -81,6 +92,9 @@ jobs:
           retain: 'compiler_cmake'
 
       - name: Set up build environment
+        env:
+          PLATFORM_KEY_PK8: ${{ secrets.PLATFORM_KEY_PK8 }}
+          PLATFORM_KEY_PEM: ${{ secrets.PLATFORM_KEY_PEM }}
         run: |
           sudo apt update
           DEBIAN_FRONTEND=noninteractive sudo apt install -yq \
@@ -90,8 +104,12 @@ jobs:
           sudo modprobe erofs f2fs
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          echo -n "${{ secrets.PLATFORM_KEY_PK8 }}" | base64 --decode > security/unica_platform.pk8
-          echo -n "${{ secrets.PLATFORM_KEY_PEM }}" | base64 --decode > security/unica_platform.x509.pem
+          if [ -n "$PLATFORM_KEY_PK8" ] && [ -n "$PLATFORM_KEY_PEM" ]; then
+            printf '%s' "$PLATFORM_KEY_PK8" | base64 --decode > security/unica_platform.pk8
+            printf '%s' "$PLATFORM_KEY_PEM" | base64 --decode > security/unica_platform.x509.pem
+          else
+            echo "PLATFORM_KEY_* secrets not set, falling back to AOSP test keys"
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -101,6 +119,8 @@ jobs:
           cache: 'gradle'
 
       - name: Generate build config
+        env:
+          TARGET_VARIANT: ${{ matrix.variant }}
         run: |
           source ./buildenv.sh ${{ matrix.target }}
           {
@@ -123,7 +143,7 @@ jobs:
       - name: Download stock firmwares
         uses: nick-fields/retry@v4
         with:
-          timeout_minutes: 60
+          timeout_minutes: 120
           max_attempts: 3
           retry_on: error
           command: ./scripts/download_fw.sh
@@ -132,4 +152,11 @@ jobs:
         run: ./scripts/extract_fw.sh
 
       - name: Build ROM
-        run: ./scripts/make_rom.sh
+        run: ./scripts/make_rom.sh -z
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: unica-${{ matrix.name }}
+          path: out/*.zip
+          if-no-files-found: error
