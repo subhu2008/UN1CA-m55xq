@@ -144,6 +144,16 @@ for aud_lib in \
     libsecaudioinfo.so libswdap_legacy.so libvoicechanger.so libvolumemonitor_score.so; do
     ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/$aud_lib" 0 0 644 "u:object_r:system_lib_file:s0"
 done
+# Prevent EffectStageModule::doLazyInit() from retrying missing VoiceBooster every 10ms on A2DP
+python3 - "$WORK_DIR/system/system/lib64/libcorefx.so" << 'PYEOF'
+import sys
+p = sys.argv[1]
+data = bytearray(open(p, "rb").read())
+for off in (0x1f4f8, 0x1fe78):
+    assert data[off:off+8] == bytes.fromhex("1f05007161000054"), f"Unexpected bytes at {hex(off)}"
+    data[off:off+8] = bytes.fromhex("880000347f060739")
+open(p, "wb").write(data)
+PYEOF
 SET_PROP "system" "media.extractor.sec.dolby-lib-version" "3.10"
 if [ -f "$WORK_DIR/system/system/etc/public.libraries-audio.samsung.txt" ]; then
     DELETE_FROM_WORK_DIR "system" "system/etc/public.libraries-audio.samsung.txt"
