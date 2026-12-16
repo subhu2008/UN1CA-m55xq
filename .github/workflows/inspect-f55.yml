@@ -1,0 +1,86 @@
+name: Inspect F55 fingerprint config
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inspect:
+    name: Inspect F55 firmware
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          submodules: 'recursive'
+
+      - name: Set up build environment
+        run: |
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -yq \
+            attr bc ccache clang cmake ffmpeg getfattr libbrotli-dev libbz2-dev \
+            libgtest-dev libprotobuf-dev libunwind-dev libpcre2-dev \
+            libzstd-dev lld lz4 make protobuf-compiler unzip webp zip
+          sudo modprobe fuse || echo "::warning::Unable to load fuse kernel module"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Build required tools
+        run: |
+          mkdir -p out/tools/bin
+          for f in apktool apktool.jar signapk signapk.jar \
+              blockimgdiff.py common.py images.py img2sdat rangelib.py sparse_img.py; do
+            : > "out/tools/bin/$f"
+          done
+          ./scripts/build_dependencies.sh
+
+      - name: Download and extract F55 build
+        run: |
+          export TARGET_VARIANT=f55
+          source ./buildenv.sh m55xq
+          ./scripts/download_fw.sh --ignore-source
+          ./scripts/extract_fw.sh --ignore-source
+
+      - name: Dump F55 fingerprint values
+        run: |
+          export TARGET_VARIANT=f55
+          source ./buildenv.sh m55xq
+          FW="$FW_DIR/SM-E556B_INS"
+          OUT="f55-fingerprint.txt"
+
+          {
+            echo "=== build.prop fingerprint/product props ==="
+            grep -hE '^(ro\.(system\.)?build\.fingerprint|ro\.build\.product|ro\.product\.(system\.)?(device|model|name))=' \
+              "$FW/system/system/build.prop" "$FW/product/etc/build.prop" "$FW/vendor/build.prop" 2>/dev/null | sort -u || true
+
+            echo "=== floating_feature fingerprint/bioauth lines ==="
+            grep -hiE 'fingerprint|bioauth' \
+              "$FW/system/system/etc/floating_feature.xml" \
+              "$FW/product/etc/floating_feature.xml" \
+              "$FW/vendor/etc/floating_feature.xml" 2>/dev/null | sort -u || true
+
+            echo "=== framework.jar / services.jar / BiometricSetting strings ==="
+            for f in \
+                "$FW/system/system/framework/framework.jar" \
+                "$FW/system/system/framework/services.jar" \
+                "$FW/system/system/priv-app/BiometricSetting/BiometricSetting.apk"; do
+              [ -f "$f" ] || continue
+              echo "--- ${f#$FW/} ---"
+              unzip -p "$f" 'classes*.dex' 2>/dev/null | strings -n 5 | \
+                grep -E 'google_touch|ultrasonic|fingerprint.*(optical|settings=)|settings=3' | \
+                sort -u || true
+            done
+
+            echo "=== any other google_touch / optical config strings ==="
+            grep -rhoaE 'google_touch_[a-z_,=0-9]+' \
+              "$FW/system/system/etc" "$FW/product/etc" "$FW/vendor/etc" 2>/dev/null | sort -u || true
+          } > "$OUT"
+
+          cat "$OUT"
+
+      - name: Upload result
+        uses: actions/upload-artifact@v4
+        with:
+          name: f55-fingerprint
+          path: f55-fingerprint.txt
+          if-no-files-found: error
