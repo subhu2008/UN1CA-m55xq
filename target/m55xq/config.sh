@@ -22,6 +22,8 @@ case "$TARGET_VARIANT" in
         TARGET_FIRMWARE="SM-M556E/CAU/35403956/M556EXXS4CYL1/M556EOXM4CYL1/M556EXXS4CYL1"
         # Keep the M55 build installable on any m55xq device (codename check only)
         TARGET_ASSERT_MODEL=()
+        # Keep the inherited source build fingerprint on M55
+        TARGET_BUILD_FINGERPRINT=""
         ;;
     f55)
         TARGET_NAME="Galaxy F55 5G"
@@ -29,6 +31,8 @@ case "$TARGET_VARIANT" in
         TARGET_FIRMWARE="SM-E556B/INS/35334262/E556BXXS4CYL1/E556BODM4CYL1/E556BXXS4CYL1"
         # Keep the F55 build separate from M55: assert the F55 model number on install
         TARGET_ASSERT_MODEL=("SM-E556B")
+        # Report F55's own build fingerprint instead of inheriting the source S24 fingerprint
+        TARGET_BUILD_FINGERPRINT="samsung/m55xqins/m55xq:16/BP4A.251205.006/E556BXXS4CYL1:user/release-keys"
         ;;
     *)
         echo "Unknown TARGET_VARIANT \"$TARGET_VARIANT\" (expected: m55 or f55)" >&2

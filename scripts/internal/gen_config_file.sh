@@ -126,6 +126,11 @@ fi
 #     Example:
 #       `TARGET_ASSERT_MODEL=("SM-A528B" "SM-A528N")`
 #
+#   TARGET_BUILD_FINGERPRINT
+#     If defined, the build fingerprint of the ROM (in system, product, system_ext, vendor and odm
+#     build.prop files) will be overridden with the provided value.
+#     Defaults to empty (keep the fingerprint inherited from the source firmware).
+#
 #   TARGET_DISABLE_AVB_SIGNING
 #     If set to true, AVB signing will be disabled.
 #     Defaults to false.
@@ -492,6 +497,7 @@ fi
     else
         echo "TARGET_ASSERT_MODEL=\"\""
     fi
+    echo "TARGET_BUILD_FINGERPRINT=\"${TARGET_BUILD_FINGERPRINT:-}\""
     GET_BUILD_VAR "TARGET_FIRMWARE"
     if [ "${#TARGET_EXTRA_FIRMWARES[@]}" -ge 1 ]; then
         echo "TARGET_EXTRA_FIRMWARES=\"$(IFS=":"; printf '%s' "${TARGET_EXTRA_FIRMWARES[*]}")\""
