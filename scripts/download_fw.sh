@@ -149,11 +149,11 @@ for i in "${FIRMWARES[@]}"; do
         if [ -f "$ODIN_DIR/${MODEL}_${CSC}/.downloaded" ]; then
             if FIRMWARE_VERSION_MATCH "$(cat "$ODIN_DIR/${MODEL}_${CSC}/.downloaded")" "$DESIRED_FIRMWARE"; then
                 LOG "\033[0;33m! This firmware has already been downloaded\033[0m"
+                LOG_STEP_OUT; LOG_STEP_OUT
+                continue
             else
-                LOG "\033[0;33m! A different firmware is already downloaded, use --force flag if you want to overwrite it\033[0m"
+                LOG "\033[0;33m! A different firmware is already downloaded, replacing it\033[0m"
             fi
-            LOG_STEP_OUT; LOG_STEP_OUT
-            continue
         fi
     fi
 
@@ -163,22 +163,41 @@ for i in "${FIRMWARES[@]}"; do
     [ -f "$ODIN_DIR/${MODEL}_${CSC}/.downloaded" ] && rm -rf "$ODIN_DIR/${MODEL}_${CSC}"
     mkdir -p "$ODIN_DIR/${MODEL}_${CSC}"
 
-    # samloader validates a generated IMEI (when an 8-digit TAC is supplied) against the
-    # model's latest build before downloading the requested version. Retry a few times
-    # because FUS intermittently rejects generated IMEIs and an exhausted retry exits 0.
+    # The 2026 FUS Smart endpoint intermittently rejects requests (e.g. HTTP 408);
+    # retry a few times and verify that samloader actually fetched the pinned build.
     DOWNLOAD_OK=false
+    DOWNLOADED_FIRMWARE=""
+    SAMLOADER_OUTPUT="$ODIN_DIR/${MODEL}_${CSC}/samloader-download.log"
     for ATTEMPT in 1 2 3 4 5; do
         # Anan's samloader stores its logs in the current working directory, let's move into OUT_DIR just for this time
         (
         cd "$OUT_DIR" || exit 1
-        samloader -m "$MODEL" -r "$CSC" -i "$IMEI" -s "$SERIAL_NO" download -v "$SAMLOADER_FIRMWARE" -O "$ODIN_DIR/${MODEL}_${CSC}" 1> /dev/null || exit 1
+        samloader -m "$MODEL" -r "$CSC" -i "$IMEI" -s "$SERIAL_NO" download -v "$SAMLOADER_FIRMWARE" -O "$ODIN_DIR/${MODEL}_${CSC}" > "$SAMLOADER_OUTPUT" 2>&1
         )
-        ZIP_FILE="$(find "$ODIN_DIR/${MODEL}_${CSC}" -name "*.zip" | sort -r | head -n 1)"
-        if [ "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
-            DOWNLOAD_OK=true
-            break
+        DOWNLOAD_RC=$?
+
+        if [ "$DOWNLOAD_RC" -ne 0 ]; then
+            cat "$SAMLOADER_OUTPUT" >&2
+            LOG "\033[0;33m! Download attempt $ATTEMPT/5 failed (samloader exit $DOWNLOAD_RC), retrying\033[0m"
+            continue
         fi
-        LOG "\033[0;33m! Download attempt $ATTEMPT/5 failed, retrying\033[0m"
+
+        ZIP_FILE="$(find "$ODIN_DIR/${MODEL}_${CSC}" -maxdepth 1 -name "*.zip" | sort -r | head -n 1)"
+        DOWNLOADED_FIRMWARE="$(sed -n "s/^FW Version : //p" "$SAMLOADER_OUTPUT" | tail -n 1 | tr -d '\r')"
+        if [ ! "$ZIP_FILE" ] || [ ! -f "$ZIP_FILE" ]; then
+            cat "$SAMLOADER_OUTPUT" >&2
+            LOG "\033[0;33m! Download attempt $ATTEMPT/5 produced no firmware archive, retrying\033[0m"
+            continue
+        fi
+        NORMALIZED_DOWNLOADED_FIRMWARE="$(NORMALIZE_FIRMWARE_VERSION "$DOWNLOADED_FIRMWARE")" || NORMALIZED_DOWNLOADED_FIRMWARE=""
+        if [ ! "$DOWNLOADED_FIRMWARE" ] || [ "$NORMALIZED_DOWNLOADED_FIRMWARE" != "$SAMLOADER_FIRMWARE" ]; then
+            cat "$SAMLOADER_OUTPUT" >&2
+            LOG "\033[0;31m! Downloaded firmware \"$DOWNLOADED_FIRMWARE\" does not match required \"$SAMLOADER_FIRMWARE\"\033[0m"
+            rm -f "$ZIP_FILE"
+            exit 1
+        fi
+        DOWNLOAD_OK=true
+        break
     done
 
     if ! $DOWNLOAD_OK; then
@@ -191,7 +210,7 @@ for i in "${FIRMWARES[@]}"; do
 
     VERIFY_ODIN_PACKAGES
 
-    echo -n "$DESIRED_FIRMWARE" > "$ODIN_DIR/${MODEL}_${CSC}/.downloaded"
+    echo -n "$DOWNLOADED_FIRMWARE" > "$ODIN_DIR/${MODEL}_${CSC}/.downloaded"
 
     LOG_STEP_OUT; LOG_STEP_OUT
 done
