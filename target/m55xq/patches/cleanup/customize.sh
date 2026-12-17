@@ -37,6 +37,11 @@ for f in "lib/libsecfr_engine.so" "lib64/libhwvault.so" "lib64/libsecfr_engine.s
     fi
 done
 
+# Use stock M55/F55 libhwui instead of the S24 one: the ported S24 HWUI/Skia
+# renderer is built for the source GPU stack and renders HWUI/Vulkan content
+# (including Instagram video overlays) glitched on the Adreno 6xx vendor driver.
+ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libhwui.so" 0 0 644 "u:object_r:system_lib_file:s0"
+
 # The system is 64-bit only: drop the 32-bit ABIs from vendor/odm, otherwise
 # system_server looks for a secondary (32-bit) zygote and crashes on boot completion.
 SET_PROP "vendor" "ro.vendor.product.cpu.abilist" "arm64-v8a"
