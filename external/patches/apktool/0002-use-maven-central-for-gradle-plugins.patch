@@ -1,0 +1,14 @@
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -1,3 +1,10 @@
++pluginManagement {
++    repositories {
++        mavenCentral()
++        gradlePluginPortal()
++    }
++}
++
+ plugins {
+     // Allows Gradle to auto-download the JDK requested via -PtestJdkVersion.
+     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
