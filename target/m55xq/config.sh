@@ -45,6 +45,8 @@ TARGET_EXTRA_FIRMWARES=()
 # Dynamic partitions (read from the device with lpdump)
 TARGET_SUPER_PARTITION_SIZE=13631488000
 TARGET_QTI_DYNAMIC_PARTITIONS_SIZE=13627293696
+# Cache size used when generating incremental OTA block diffs
+TARGET_CACHE_PARTITION_SIZE=838860800
 
 # SEC Product Feature
 # Values below were read from the stock M556EXXS4CYL1 firmware (floating_feature.xml,

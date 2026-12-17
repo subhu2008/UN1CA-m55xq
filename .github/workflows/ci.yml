@@ -11,6 +11,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   shellcheck:
     name: Shellcheck
@@ -165,4 +169,50 @@ jobs:
         with:
           name: unica-${{ matrix.name }}
           path: out/*.zip
+          if-no-files-found: error
+
+      - name: Build incremental OTA
+        id: incremental
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARIANT_NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          previous_artifact_id="$(
+            gh api "/repos/${GITHUB_REPOSITORY}/actions/artifacts?name=unica-${VARIANT_NAME}&per_page=100" \
+              | jq -r --arg run "$GITHUB_RUN_ID" --arg branch "${GITHUB_REF_NAME}" '
+                  [.artifacts[]
+                   | select((.expired | not)
+                     and ((.workflow_run.id | tostring) != $run)
+                     and (.workflow_run.head_branch == $branch))]
+                  | sort_by(.created_at)
+                  | reverse
+                  | .[0].id // empty'
+          )"
+          if [ -z "$previous_artifact_id" ]; then
+            echo "::warning::No previous artifact found for unica-${VARIANT_NAME}; skipping incremental OTA"
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          current_target_files="$(find "$OUT_DIR" -maxdepth 1 -type f -name '*target_files.zip' -print -quit)"
+          if [ -z "$current_target_files" ]; then
+            echo "::error::Current target-files zip not found in $OUT_DIR"
+            exit 1
+          fi
+
+          echo "Building incremental OTA from artifact $previous_artifact_id"
+          rm -rf "$ODIN_DIR" "$FW_DIR" "$WORK_DIR" "$APKTOOL_DIR"
+          source_target_files="$RUNNER_TEMP/incremental-source-target_files.zip"
+          python3 .github/scripts/fetch_artifact_target_files.py "$previous_artifact_id" "$source_target_files"
+          ./scripts/build_flashable_zip.sh --incremental "$source_target_files" "$current_target_files"
+          rm -f "$source_target_files"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload incremental OTA artifact
+        if: steps.incremental.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unica-${{ matrix.name }}-incremental
+          path: out/*INCREMENTAL*.zip
           if-no-files-found: error
