@@ -179,15 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           previous_artifact_id="$(
-            gh api "/repos/${GITHUB_REPOSITORY}/actions/artifacts?name=unica-${VARIANT_NAME}&per_page=100" \
-              | jq -r --arg run "$GITHUB_RUN_ID" --arg branch "${GITHUB_REF_NAME}" '
-                  [.artifacts[]
-                   | select((.expired | not)
-                     and ((.workflow_run.id | tostring) != $run)
-                     and (.workflow_run.head_branch == $branch))]
-                  | sort_by(.created_at)
-                  | reverse
-                  | .[0].id // empty'
+            python3 .github/scripts/find_previous_artifact.py "unica-${VARIANT_NAME}"
           )"
           if [ -z "$previous_artifact_id" ]; then
             echo "::warning::No previous artifact found for unica-${VARIANT_NAME}; skipping incremental OTA"
