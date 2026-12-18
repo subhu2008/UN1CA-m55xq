@@ -411,7 +411,7 @@ PYEOF
 # unconditionally casts the view background to GradientDrawable, throwing a
 # ClassCastException when One UI blur installed a BackgroundBlurDrawable.
 DECODE_APK "system" "system/priv-app/SamSungCamera/SamSungCamera.apk"
-python3 - "$APKTOOL_DIR/system/system/priv-app/SamSungCamera/SamSungCamera.apk" << 'PYEOF'
+python3 - "$APKTOOL_DIR/system/priv-app/SamSungCamera/SamSungCamera.apk" << 'PYEOF'
 import glob, sys
 
 root = sys.argv[1]
