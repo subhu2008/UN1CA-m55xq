@@ -6,5 +6,10 @@
 # Enable flagship AOD live clock/clock transition
 SEC_FLOATING_FEATURE_FRAMEWORK_CONFIG_AOD_ITEM=activeclock=7,aodversion=7,clocktransition,coverboldfont
 
+# Enable flagship AOD features
+SEC_FLOATING_FEATURE_LCD_CONFIG_AOD_FULLSCREEN=1
+SEC_FLOATING_FEATURE_LCD_CONFIG_AOD_BRIGHTNESS_ANIMATION=1
+SEC_FLOATING_FEATURE_LCD_CONFIG_AOD_REFRESH_RATE=1
+
 # Enable extra brightness feature (stock M55/F55 display)
 SEC_FLOATING_FEATURE_LCD_SUPPORT_EXTRA_BRIGHTNESS=TRUE
