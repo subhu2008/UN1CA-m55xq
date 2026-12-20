@@ -40,7 +40,9 @@ case "$TARGET_VARIANT" in
         ;;
 esac
 
-TARGET_EXTRA_FIRMWARES=()
+# Fetch b0q (SM8450 / HTP V69) firmware for /system/cameradata/portrait_data models;
+# m55xq ships none in /system and SM-S9210's SM8650 DLCs fail on taro's SNAP HTP V69.
+TARGET_EXTRA_FIRMWARES=("SM-S908E/TUR/350272251234564")
 
 # Dynamic partitions (read from the device with lpdump)
 TARGET_SUPER_PARTITION_SIZE=13631488000
