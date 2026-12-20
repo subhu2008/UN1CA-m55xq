@@ -160,6 +160,19 @@ for off in (0x1f4f8, 0x1fe78):
     data[off:off+8] = bytes.fromhex("880000347f060739")
 open(p, "wb").write(data)
 PYEOF
+
+# Force KeyStorage::storeKey/retrieveKey to use TRUSTED_ENVIRONMENT (1) instead of STRONGBOX (2)
+# for "secret" pass_storage keys; m55xq has no StrongBox so keystore2 returns HARDWARE_TYPE_UNAVAILABLE (-68)
+# and com.samsung.android.smartsuggestions:moneta crash-loops in SecureStorageImpl.initAndGetRootDir().
+python3 - "$WORK_DIR/system/system/bin/vold" << 'PYEOF'
+import sys
+p = sys.argv[1]
+data = bytearray(open(p, "rb").read())
+off = 0x58658
+assert data[off:off+16] == bytes.fromhex("60000054400080520200001420008052"), f"Unexpected bytes at {hex(off)}"
+data[off+4:off+8] = bytes.fromhex("20008052")
+open(p, "wb").write(data)
+PYEOF
 SET_PROP "system" "media.extractor.sec.dolby-lib-version" "3.10"
 if [ -f "$WORK_DIR/system/system/etc/public.libraries-audio.samsung.txt" ]; then
     DELETE_FROM_WORK_DIR "system" "system/etc/public.libraries-audio.samsung.txt"
