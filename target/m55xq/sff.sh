@@ -13,3 +13,7 @@ SEC_FLOATING_FEATURE_LCD_CONFIG_AOD_REFRESH_RATE=1
 
 # Enable extra brightness feature (stock M55/F55 display)
 SEC_FLOATING_FEATURE_LCD_SUPPORT_EXTRA_BRIGHTNESS=TRUE
+
+# Required by S24's PhotoRemasterService (8.0.00.8); without it init() throws
+# UnsupportedOperationException, leaks mInitPermit, and ANRs Gallery.
+SEC_FLOATING_FEATURE_SAIV_SUPPORT_AI_REVITAL=TRUE
