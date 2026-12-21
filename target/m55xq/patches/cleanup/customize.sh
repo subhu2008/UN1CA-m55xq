@@ -42,6 +42,23 @@ done
 # (including Instagram video overlays) glitched on the Adreno 6xx vendor driver.
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libhwui.so" 0 0 644 "u:object_r:system_lib_file:s0"
 
+# m55xq kernel exposes no "socd" thermal zone, causing android.hardware.thermal@2.0-service.qti-v2
+# to fail initialization ("No thermal zone for sensor: socd, ret:-1") and report empty temperatures /
+# NaN thresholds to Android ThermalService. Return 0 instead of -1 when a thermal zone is missing.
+if [ -f "$WORK_DIR/vendor/bin/hw/android.hardware.thermal@2.0-service.qti-v2" ]; then
+    python3 - "$WORK_DIR/vendor/bin/hw/android.hardware.thermal@2.0-service.qti-v2" << 'PYEOF'
+import sys
+p = sys.argv[1]
+data = bytearray(open(p, "rb").read())
+off = 0x23f80
+if data[off:off+4] == bytes.fromhex("16008012"):
+    data[off:off+4] = bytes.fromhex("16008052")  # mov w22, #-1 -> mov w22, #0
+    open(p, "wb").write(data)
+elif data[off:off+4] != bytes.fromhex("16008052"):
+    print(f"WARNING: thermal-hal bytes mismatch at {hex(off)}: {data[off:off+4].hex()}", file=sys.stderr)
+PYEOF
+fi
+
 # The system is 64-bit only: drop the 32-bit ABIs from vendor/odm, otherwise
 # system_server looks for a secondary (32-bit) zygote and crashes on boot completion.
 SET_PROP "vendor" "ro.vendor.product.cpu.abilist" "arm64-v8a"
