@@ -190,6 +190,22 @@ if [ -f "$WORK_DIR/system/system/etc/public.libraries-audio.samsung.txt" ]; then
     DELETE_FROM_WORK_DIR "system" "system/etc/public.libraries-audio.samsung.txt"
 fi
 
+# Boost WCD RX digital volume slightly (+4 dB: 84 -> 88) for louder 3.5 mm / handset output.
+# (HPHL/HPHR Volume=20 and speaker FSM_Volume=255 are already at hardware max.)
+if [ -f "$WORK_DIR/vendor/etc/audio/sku_diwali/mixer_paths_diwali_qrd.xml" ]; then
+    python3 - "$WORK_DIR/vendor/etc/audio/sku_diwali/mixer_paths_diwali_qrd.xml" << 'PYEOF'
+import sys
+p = sys.argv[1]
+text = open(p, "r", encoding="utf-8").read()
+for idx in (0, 1, 2):
+    old = f'<ctl name="RX_RX{idx} Digital Volume" value="84" />'
+    new = f'<ctl name="RX_RX{idx} Digital Volume" value="88" />'
+    assert text.count(old) == 1, f"Expected 1 occurrence of {old}, found {text.count(old)}"
+    text = text.replace(old, new, 1)
+open(p, "w", encoding="utf-8").write(text)
+PYEOF
+fi
+
 # Ensure M55 NFC service, overlay, native libraries, and chipname prop are present
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/SecNfc/SecNfc.apk" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/app/NfcRROverlayDefault/NfcRROverlayDefault.apk" 0 0 644 "u:object_r:system_file:s0"
