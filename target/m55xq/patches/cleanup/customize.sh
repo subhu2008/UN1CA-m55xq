@@ -37,39 +37,6 @@ for f in "lib/libsecfr_engine.so" "lib64/libhwvault.so" "lib64/libsecfr_engine.s
     fi
 done
 
-# Use stock M55/F55 libhwui instead of the S24 one: the ported S24 HWUI/Skia
-# renderer is built for the source GPU stack and renders HWUI/Vulkan content
-# (including Instagram video overlays) glitched on the Adreno 6xx vendor driver.
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libhwui.so" 0 0 644 "u:object_r:system_lib_file:s0"
-
-# Guard all vkCmdPipelineBarrier() calls in SemGfxImageFilter / VkwImageView against NULL
-# VkCommandBuffer (fixes repeated SIGSEGV crashes in InCallUI and Clock).
-python3 - "$WORK_DIR/system/system/lib64/libhwui.so" << 'PYEOF'
-import sys
-p = sys.argv[1]
-data = bytearray(open(p, "rb").read())
-stub_off = 0x82e414
-stub = bytes.fromhex("400000b410150014c0035fd6")  # cbz x0, +8; b 0x833858; ret
-calls = [
-    (0x756c50, "02730394", "f15d0394"),
-    (0x756d04, "d5720394", "c45d0394"),
-    (0x76a938, "c8230394", "b70e0394"),
-    (0x772004, "15060394", "04f10294"),
-    (0x773718, "50000394", "3feb0294"),
-    (0x773a7c, "77ff0294", "66ea0294"),
-    (0x773b80, "36ff0294", "25ea0294"),
-]
-if data[stub_off:stub_off+12] == bytes(12) and all(
-    data[off:off+4] == bytes.fromhex(orig) for off, orig, _ in calls
-):
-    data[stub_off:stub_off+12] = stub
-    for off, _, new in calls:
-        data[off:off+4] = bytes.fromhex(new)
-    open(p, "wb").write(data)
-elif data[stub_off:stub_off+12] != stub:
-    print("WARNING: libhwui.so bytes mismatch; skipping vkCmdPipelineBarrier null guards", file=sys.stderr)
-PYEOF
-
 # m55xq kernel exposes no "socd" thermal zone, causing android.hardware.thermal@2.0-service.qti-v2
 # to fail initialization ("No thermal zone for sensor: socd, ret:-1") and report empty temperatures /
 # NaN thresholds to Android ThermalService. Return 0 instead of -1 when a thermal zone is missing.
