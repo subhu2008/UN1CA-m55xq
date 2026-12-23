@@ -39,8 +39,8 @@ else
     FINGERPRINT+="user/"
 fi
 
-# test-keys/release-keys for $ROM_IS_OFFICIAL
-if $ROM_IS_OFFICIAL; then
+# test-keys/release-keys for $ROM_IS_OFFICIAL or custom OTA signing key
+if $ROM_IS_OFFICIAL || ${ROM_HAS_OTA_KEY:-false}; then
     FINGERPRINT+="release-keys"
 else
     FINGERPRINT+="test-keys"

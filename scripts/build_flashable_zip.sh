@@ -75,7 +75,7 @@ PREPARE_SCRIPT()
             OUTPUT_FILE+="-INCREMENTAL_"
             OUTPUT_FILE+="$(grep "^timestamp" <<< "$SOURCE_BUILD_INFO" | cut -d "=" -f 2 -s)"
         fi
-        if ! $DEBUG || $ROM_IS_OFFICIAL; then
+        if ! $DEBUG || $ROM_IS_OFFICIAL || ${ROM_HAS_OTA_KEY:-false}; then
             OUTPUT_FILE+="-sign"
         fi
         OUTPUT_FILE+=".zip"

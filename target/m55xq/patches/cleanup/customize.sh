@@ -206,6 +206,13 @@ open(p, "w", encoding="utf-8").write(text)
 PYEOF
 fi
 
+# Trust custom OTA signing cert in otacerts.zip (keeps aosp_platform for APKs so no wipe is needed)
+if ${ROM_HAS_OTA_KEY:-false} && [ -f "$SRC_DIR/security/unica_ota.x509.pem" ]; then
+    LOG "- Patching /system/system/etc/security/otacerts.zip with custom OTA cert"
+    EVAL "rm -f \"$WORK_DIR/system/system/etc/security/otacerts.zip\""
+    EVAL "cd \"$SRC_DIR\"; zip -q \"$WORK_DIR/system/system/etc/security/otacerts.zip\" \"./security/unica_ota.x509.pem\""
+fi
+
 # Ensure M55 NFC service, overlay, native libraries, and chipname prop are present
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/SecNfc/SecNfc.apk" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/app/NfcRROverlayDefault/NfcRROverlayDefault.apk" 0 0 644 "u:object_r:system_file:s0"
