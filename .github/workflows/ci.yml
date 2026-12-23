@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -205,6 +205,8 @@ jobs:
           rm -rf "$ODIN_DIR" "$FW_DIR" "$WORK_DIR" "$APKTOOL_DIR"
           source_target_files="$RUNNER_TEMP/incremental-source-target_files.zip"
           python3 .github/scripts/fetch_artifact_target_files.py "$previous_artifact_id" "$source_target_files"
+          source_timestamp="$(unzip -p "$source_target_files" build_info.txt | grep '^timestamp=' | cut -d '=' -f 2 -s | head -n 1 || true)"
+          echo "source_timestamp=$source_timestamp" >> "$GITHUB_OUTPUT"
           ./scripts/build_flashable_zip.sh --incremental "$source_target_files" "$current_target_files"
           rm -f "$source_target_files"
           echo "built=true" >> "$GITHUB_OUTPUT"
@@ -216,3 +218,102 @@ jobs:
           name: unica-${{ matrix.name }}-incremental
           path: out/*INCREMENTAL*.zip
           if-no-files-found: error
+
+      - name: Publish incremental OTA and update manifest
+        if: steps.incremental.outputs.built == 'true' && github.event_name != 'pull_request' && matrix.variant != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARIANT: ${{ matrix.variant }}
+          VARIANT_NAME: ${{ matrix.name }}
+          SOURCE_TIMESTAMP: ${{ steps.incremental.outputs.source_timestamp }}
+        run: |
+          set -euo pipefail
+          inc_zip="$(find out -maxdepth 1 -type f -name '*INCREMENTAL*.zip' -print -quit)"
+          if [ -z "$inc_zip" ]; then
+            echo "::error::Incremental zip not found in out/"
+            exit 1
+          fi
+          zip_name="$(basename "$inc_zip")"
+          zip_size="$(wc -c < "$inc_zip")"
+          zip_sha256="$(sha256sum "$inc_zip" | cut -d ' ' -f 1)"
+          current_target_files="$(find "$OUT_DIR" -maxdepth 1 -type f -name '*target_files.zip' -print -quit || true)"
+          build_info=""
+          if [ -n "$current_target_files" ]; then
+            build_info="$(unzip -p "$current_target_files" build_info.txt 2>/dev/null || true)"
+          fi
+          version="$(grep '^version=' <<< "$build_info" | cut -d '=' -f 2 -s | head -n 1 || true)"
+          patch="$(grep '^security_patch=' <<< "$build_info" | cut -d '=' -f 2 -s | head -n 1 || true)"
+          ts="$(grep '^timestamp=' <<< "$build_info" | cut -d '=' -f 2 -s | head -n 1 || true)"
+          device="$(grep '^device=' <<< "$build_info" | cut -d '=' -f 2 -s | head -n 1 || true)"
+          version="${version:-${ROM_VERSION:-}}"
+          ts="${ts:-${ROM_BUILD_TIMESTAMP:-$(date +%s)}}"
+          device="${device:-${TARGET_CODENAME:-m55xq}}"
+          tag="ota-${VARIANT_NAME}-${ts}"
+          download_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${zip_name}"
+
+          if [ "$zip_size" -ge 2000000000 ]; then
+            echo "::warning::Incremental zip is >= 2 GB; skipping GitHub Release publish"
+            exit 0
+          fi
+
+          gh release create "$tag" "$inc_zip" \
+            --title "UN1CA ${VARIANT_NAME} incremental (${version})" \
+            --notes "Signed incremental OTA for ${device} (${VARIANT}). Source timestamp: ${SOURCE_TIMESTAMP}" \
+            --latest=false
+
+          ota_dir="$RUNNER_TEMP/ota-branch"
+          rm -rf "$ota_dir"
+          git clone --depth 1 --single-branch --branch ota \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$ota_dir"
+          manifest_file="$ota_dir/${VARIANT}.json"
+          [ -f "$manifest_file" ] || printf '{\n  "response": []\n}\n' > "$manifest_file"
+
+          python3 - "$manifest_file" "$zip_sha256" "$device" "$VARIANT" "$zip_name" "$patch" "$zip_size" "$download_url" "$version" "$ts" "$SOURCE_TIMESTAMP" << 'PYEOF'
+          import json, sys
+          path, sha256, device, variant, filename, patch, size, url, version, ts, src_ts = sys.argv[1:]
+          with open(path, "r", encoding="utf-8") as f:
+              data = json.load(f)
+          entries = data.get("response", [])
+          entry = {
+              "datetime": int(ts),
+              "device": device,
+              "variant": variant,
+              "filename": filename,
+              "id": sha256,
+              "patch": patch,
+              "size": int(size),
+              "sha256": sha256,
+              "urls": [url],
+              "version": version,
+              "incremental": True,
+              "source_timestamp": int(src_ts) if src_ts else 0,
+              "changelog": f"Incremental update to {version}",
+          }
+          entries = [e for e in entries if e.get("id") != sha256 and e.get("datetime") != entry["datetime"]]
+          entries.insert(0, entry)
+          entries.sort(key=lambda e: e.get("datetime", 0), reverse=True)
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump({"response": entries[:10]}, f, indent=2)
+              f.write("\n")
+          PYEOF
+
+          git -C "$ota_dir" config user.name "github-actions[bot]"
+          git -C "$ota_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$ota_dir" add "${VARIANT}.json"
+          if ! git -C "$ota_dir" diff --cached --quiet; then
+            git -C "$ota_dir" commit -m "ota(${VARIANT}): publish ${zip_name}"
+            pushed=false
+            for attempt in 1 2 3 4 5; do
+              echo "Push attempt $attempt for ${VARIANT}.json"
+              if git -C "$ota_dir" push origin ota; then
+                pushed=true
+                break
+              fi
+              sleep 3
+              git -C "$ota_dir" pull --rebase origin ota
+            done
+            if [ "$pushed" != "true" ]; then
+              echo "::error::Failed to push ${VARIANT}.json to ota branch"
+              exit 1
+            fi
+          fi

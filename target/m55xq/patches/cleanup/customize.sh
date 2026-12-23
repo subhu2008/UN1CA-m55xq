@@ -213,6 +213,24 @@ if ${ROM_HAS_OTA_KEY:-false} && [ -f "$SRC_DIR/security/unica_ota.x509.pem" ]; t
     EVAL "cd \"$SRC_DIR\"; zip -q \"$WORK_DIR/system/system/etc/security/otacerts.zip\" \"./security/unica_ota.x509.pem\""
 fi
 
+# Expose device variant ("f55" for F55, "m55" for M55) so the custom OTA updater fetches the right manifest
+case "${TARGET_VARIANT:-}" in
+    f55) UNICA_VARIANT="f55" ;;
+    m55) UNICA_VARIANT="m55" ;;
+    *)
+        if [[ "${TARGET_FIRMWARE:-}" == SM-E556* ]]; then
+            UNICA_VARIANT="f55"
+        else
+            UNICA_VARIANT="m55"
+        fi
+        ;;
+esac
+SET_PROP "system" "ro.unica.variant" "$UNICA_VARIANT"
+if ! grep -q "^ro.unica.variant " "$WORK_DIR/system/system/etc/selinux/plat_property_contexts"; then
+    EVAL "echo \"ro.unica.variant u:object_r:build_prop:s0 exact string\" >> \"$WORK_DIR/system/system/etc/selinux/plat_property_contexts\""
+fi
+unset UNICA_VARIANT
+
 # Ensure M55 NFC service, overlay, native libraries, and chipname prop are present
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/SecNfc/SecNfc.apk" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/app/NfcRROverlayDefault/NfcRROverlayDefault.apk" 0 0 644 "u:object_r:system_file:s0"
