@@ -1,0 +1,4 @@
+id=updater
+name=UN1CA-m55xq OTA Updater
+author=subhu2008
+description=Bundles UnicaOTA (signed with platform key), privapp permissions, and Settings entry.
