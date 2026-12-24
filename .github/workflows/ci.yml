@@ -104,7 +104,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -yq \
-            attr ccache clang ffmpeg libbrotli-dev libbz2-dev \
+            attr ccache clang ffmpeg gh libbrotli-dev libbz2-dev \
             libgtest-dev libprotobuf-dev libunwind-dev libpcre2-dev \
             libzstd-dev lld protobuf-compiler webp
           if apt-cache show "linux-modules-extra-$(uname -r)" > /dev/null 2>&1; then
