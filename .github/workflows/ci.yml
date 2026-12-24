@@ -47,19 +47,7 @@ jobs:
       - name: Generate CI matrix
         id: generate-matrix
         run: |
-          matrix="$({
-            while IFS= read -r target; do
-              case "$target" in
-                m55xq)
-                  printf '{"target":"m55xq","variant":"m55","name":"m55xq-m55"}\n'
-                  printf '{"target":"m55xq","variant":"f55","name":"m55xq-f55"}\n'
-                  ;;
-                *)
-                  printf '{"target":"%s","variant":"","name":"%s"}\n' "$target" "$target"
-                  ;;
-              esac
-            done < <(find target -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
-          } | jq -s -c .)"
+          matrix='[{"target":"m55xq","variant":"m55","name":"m55xq-m55"},{"target":"m55xq","variant":"f55","name":"m55xq-f55"},{"target":"m55xq","variant":"m55s","name":"m55xq-m55s"}]'
           echo "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 

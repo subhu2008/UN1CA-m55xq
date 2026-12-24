@@ -213,13 +213,16 @@ if ${ROM_HAS_OTA_KEY:-false} && [ -f "$SRC_DIR/security/unica_ota.x509.pem" ]; t
     EVAL "cd \"$SRC_DIR\"; zip -q \"$WORK_DIR/system/system/etc/security/otacerts.zip\" \"./security/unica_ota.x509.pem\""
 fi
 
-# Expose device variant ("f55" for F55, "m55" for M55) so the custom OTA updater fetches the right manifest
+# Expose device variant ("f55" for F55, "m55s" for M55s, "m55" for M55) so the custom OTA updater fetches the right manifest
 case "${TARGET_VARIANT:-}" in
     f55) UNICA_VARIANT="f55" ;;
+    m55s) UNICA_VARIANT="m55s" ;;
     m55) UNICA_VARIANT="m55" ;;
     *)
         if [[ "${TARGET_FIRMWARE:-}" == SM-E556* ]]; then
             UNICA_VARIANT="f55"
+        elif [[ "${TARGET_FIRMWARE:-}" == SM-M558* ]]; then
+            UNICA_VARIANT="m55s"
         else
             UNICA_VARIANT="m55"
         fi
