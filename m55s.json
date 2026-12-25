@@ -1,3 +1,21 @@
 {
-  "response": []
+  "response": [
+    {
+      "datetime": 1798181874,
+      "device": "m55xq",
+      "variant": "m55s",
+      "filename": "UN1CA_3.2.1-bdc27b6_20261225_m55xq-m55s-INCREMENTAL_1798134355-sign.zip",
+      "id": "747265929984fa8069f4997e12dab8d2c497297a8e2ab3b710b02dbe66ae00d4",
+      "patch": "2026-04-05",
+      "size": 156979586,
+      "sha256": "747265929984fa8069f4997e12dab8d2c497297a8e2ab3b710b02dbe66ae00d4",
+      "urls": [
+        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-m55s-1798181874/UN1CA_3.2.1-bdc27b6_20261225_m55xq-m55s-INCREMENTAL_1798134355-sign.zip"
+      ],
+      "version": "3.2.1-bdc27b6",
+      "incremental": true,
+      "source_timestamp": 1798134355,
+      "changelog": "Incremental update to 3.2.1-bdc27b6"
+    }
+  ]
 }
