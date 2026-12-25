@@ -1,0 +1,4 @@
+id=midas
+name=MIDAS models and config
+author=m55xq
+description=Installs a73xqxx MIDAS models and source midas_config.json missing from stock m55xq so PhotoRemasterService does not abort in AIupscale_1x::DeInit.
