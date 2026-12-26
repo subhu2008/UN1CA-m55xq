@@ -244,11 +244,6 @@ jobs:
             exit 0
           fi
 
-          gh release create "$tag" "$inc_zip" \
-            --title "UN1CA ${VARIANT_NAME} incremental (${version})" \
-            --notes "Signed incremental OTA for ${device} (${VARIANT}). Source timestamp: ${SOURCE_TIMESTAMP}" \
-            --latest=false
-
           ota_dir="$RUNNER_TEMP/ota-branch"
           rm -rf "$ota_dir"
           git clone --depth 1 --single-branch --branch ota \
@@ -256,9 +251,46 @@ jobs:
           manifest_file="$ota_dir/${VARIANT}.json"
           [ -f "$manifest_file" ] || printf '{\n  "response": []\n}\n' > "$manifest_file"
 
-          python3 - "$manifest_file" "$zip_sha256" "$device" "$VARIANT" "$zip_name" "$patch" "$zip_size" "$download_url" "$version" "$ts" "$SOURCE_TIMESTAMP" << 'PYEOF'
+          prev_sha="$(
+            python3 - "$manifest_file" "$SOURCE_TIMESTAMP" << 'PYEOF'
+          import json, re, sys
+          path, src_ts = sys.argv[1:]
+          with open(path, "r", encoding="utf-8") as f:
+              entries = json.load(f).get("response", [])
+          prev = None
+          if src_ts and src_ts.isdigit():
+              ts_int = int(src_ts)
+              prev = next((e for e in entries if e.get("datetime") == ts_int), None)
+          if prev is None and entries:
+              prev = entries[0]
+          ver = (prev or {}).get("version", "")
+          m = re.search(r"-([0-9a-f]{7,40})$", ver)
+          print(m.group(1) if m else "")
+          PYEOF
+          )"
+
+          changelog=""
+          if [ -n "$prev_sha" ] && [ "${prev_sha}" != "${GITHUB_SHA:0:${#prev_sha}}" ]; then
+            changelog="$(
+              gh api "repos/${GITHUB_REPOSITORY}/compare/${prev_sha}...${GITHUB_SHA}" \
+                --jq '[.commits[] | .commit.message | split("\n")[0]] | reverse | join("\n")' 2>/dev/null || true
+            )"
+          fi
+          if [ -z "$changelog" ]; then
+            changelog="$(git log -1 --format=%s 2>/dev/null || true)"
+          fi
+          if [ -z "$changelog" ]; then
+            changelog="Incremental update to ${version}"
+          fi
+
+          gh release create "$tag" "$inc_zip" \
+            --title "UN1CA ${VARIANT_NAME} incremental (${version})" \
+            --notes "$(printf 'Signed incremental OTA for %s (%s). Source timestamp: %s\n\n%s' "$device" "$VARIANT" "$SOURCE_TIMESTAMP" "$changelog")" \
+            --latest=false
+
+          python3 - "$manifest_file" "$zip_sha256" "$device" "$VARIANT" "$zip_name" "$patch" "$zip_size" "$download_url" "$version" "$ts" "$SOURCE_TIMESTAMP" "$changelog" << 'PYEOF'
           import json, sys
-          path, sha256, device, variant, filename, patch, size, url, version, ts, src_ts = sys.argv[1:]
+          path, sha256, device, variant, filename, patch, size, url, version, ts, src_ts, changelog = sys.argv[1:]
           with open(path, "r", encoding="utf-8") as f:
               data = json.load(f)
           entries = data.get("response", [])
@@ -275,7 +307,7 @@ jobs:
               "version": version,
               "incremental": True,
               "source_timestamp": int(src_ts) if src_ts else 0,
-              "changelog": f"Incremental update to {version}",
+              "changelog": changelog.strip() or f"Incremental update to {version}",
           }
           entries = [e for e in entries if e.get("id") != sha256 and e.get("datetime") != entry["datetime"]]
           entries.insert(0, entry)
