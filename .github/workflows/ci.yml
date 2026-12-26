@@ -47,7 +47,7 @@ jobs:
       - name: Generate CI matrix
         id: generate-matrix
         run: |
-          matrix='[{"target":"m55xq","variant":"m55","name":"m55xq-m55"},{"target":"m55xq","variant":"f55","name":"m55xq-f55"},{"target":"m55xq","variant":"m55s","name":"m55xq-m55s"}]'
+          matrix='[{"target":"m55xq","variant":"f55","name":"m55xq-f55"}]'
           echo "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -208,7 +208,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish incremental OTA and update manifest
-        if: steps.incremental.outputs.built == 'true' && github.event_name != 'pull_request' && matrix.variant != ''
+        if: false && steps.incremental.outputs.built == 'true' && github.event_name != 'pull_request' && matrix.variant != ''
         env:
           GH_TOKEN: ${{ github.token }}
           VARIANT: ${{ matrix.variant }}

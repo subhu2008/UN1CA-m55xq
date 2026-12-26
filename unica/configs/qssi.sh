@@ -3,9 +3,8 @@
 
 # UN1CA configuration file for Snapdragon devices (qssi)
 
-# Galaxy S24 (Snapdragon) (One UI 8.0, S9210ZHS5CZD2)
-# Pinned to the One UI 8.0 build; samloader would otherwise fetch the latest (One UI 8.5) build.
-SOURCE_FIRMWARE="SM-S9210/TGY/35827876/S9210ZHS5CZD2/S9210OZS5CZD2/S9210ZCS5CZD2"
+# Galaxy S24 (Snapdragon) (unpinned to fetch One UI 8.5 while keeping m55xq target on CYL1 HALs)
+SOURCE_FIRMWARE="SM-S9210/TGY/35827876"
 SOURCE_EXTRA_FIRMWARES=()
 SOURCE_PLATFORM_SDK_VERSION=36
 SOURCE_PRODUCT_SHIPPING_API_LEVEL=34
