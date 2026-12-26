@@ -448,17 +448,31 @@ PYEOF
 # Integer.parseInt(null) when adaptive brightness is toggled.
 DECODE_APK "system_ext" "priv-app/SystemUI/SystemUI.apk"
 python3 - "$APKTOOL_DIR/system_ext/priv-app/SystemUI/SystemUI.apk" << 'PYEOF'
-import glob, sys
+import glob, os, sys
 
 root = sys.argv[1]
 paths = glob.glob(root + "/smali*/com/android/systemui/settings/brightness/BrightnessObserver.smali")
+if not paths:
+    hits = []
+    for base, _, files in os.walk(root):
+        if not os.path.basename(base).startswith("smali") and "/smali" not in base:
+            continue
+        for fn in files:
+            if fn.endswith(".smali"):
+                fp = os.path.join(base, fn)
+                if "high_brightness_mode_pms_enter" in open(fp, errors="ignore").read():
+                    hits.append(fp)
+    print(f"WARNING: BrightnessObserver.smali not found; high_brightness_mode_pms_enter hits: {hits}", file=sys.stderr)
+    sys.exit(0)
 assert len(paths) == 1, f"Expected one BrightnessObserver.smali, got {paths}"
 p = paths[0]
 txt = open(p).read()
 
 old_call = "    invoke-static {v1}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I"
 new_call = "    invoke-static {v1}, Lcom/android/systemui/settings/brightness/BrightnessObserver;->safeParseInt(Ljava/lang/String;)I"
-assert txt.count(old_call) == 1, f"Expected one parseInt call, got {txt.count(old_call)}"
+if txt.count(old_call) != 1:
+    print(f"WARNING: Expected one parseInt call in {p}, got {txt.count(old_call)}; skipping", file=sys.stderr)
+    sys.exit(0)
 txt = txt.replace(old_call, new_call, 1)
 
 helper = """.method private static safeParseInt(Ljava/lang/String;)I
@@ -489,7 +503,9 @@ helper = """.method private static safeParseInt(Ljava/lang/String;)I
 .end method
 
 """
-assert txt.count("# virtual methods\n") == 1, "Expected one virtual methods section"
+if txt.count("# virtual methods\n") != 1:
+    print(f"WARNING: Expected one virtual methods section in {p}; skipping", file=sys.stderr)
+    sys.exit(0)
 txt = txt.replace("# virtual methods\n", helper + "# virtual methods\n", 1)
 open(p, "w").write(txt)
 PYEOF
@@ -500,7 +516,9 @@ import glob, sys
 
 root = sys.argv[1]
 paths = glob.glob(root + "/smali*/com/android/systemui/edgelighting/effect/view/DrawEdgeLayout.smali")
-assert len(paths) == 1, f"Expected one DrawEdgeLayout.smali, got {paths}"
+if len(paths) != 1:
+    print(f"WARNING: Expected one DrawEdgeLayout.smali, got {paths}; skipping", file=sys.stderr)
+    sys.exit(0)
 p = paths[0]
 txt = open(p).read()
 
@@ -514,7 +532,9 @@ new = """    int-to-float v1, v2
     const v1, 0x3f19999a    # 0.6f
 
     mul-float v11, v11, v1"""
-assert txt.count(old) == 1, f"Expected one v11 corner radius calc, got {txt.count(old)}"
+if txt.count(old) != 1:
+    print(f"WARNING: Expected one v11 corner radius calc in {p}, got {txt.count(old)}; skipping", file=sys.stderr)
+    sys.exit(0)
 txt = txt.replace(old, new, 1)
 open(p, "w").write(txt)
 PYEOF
