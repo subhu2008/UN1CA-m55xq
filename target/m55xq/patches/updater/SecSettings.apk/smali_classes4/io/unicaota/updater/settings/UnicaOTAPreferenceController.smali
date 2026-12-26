@@ -1,4 +1,4 @@
-.class public Lio/subhu2008/unicaota/settings/UnicaOTAPreferenceController;
+.class public Lio/unicaota/updater/settings/UnicaOTAPreferenceController;
 .super Lcom/samsung/android/settings/homepage/TopLevelPreferenceController;
 .source "UnicaOTAPreferenceController.java"
 
@@ -19,7 +19,7 @@
 
     iget-object v0, p0, Lcom/android/settingslib/core/AbstractPreferenceController;->mContext:Landroid/content/Context;
 
-    const-string p0, "io.subhu2008.unicaota"
+    const-string p0, "io.unicaota.updater"
 
     invoke-static {v0, p0}, Lcom/android/settings/Utils;->isPackageEnabled(Landroid/content/Context;Ljava/lang/String;)Z
 
