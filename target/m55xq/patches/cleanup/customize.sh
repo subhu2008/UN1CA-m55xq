@@ -180,10 +180,28 @@ python3 - "$WORK_DIR/system/system/bin/vold" << 'PYEOF'
 import sys
 p = sys.argv[1]
 data = bytearray(open(p, "rb").read())
-off = 0x58658
-assert data[off:off+16] == bytes.fromhex("60000054400080520200001420008052"), f"Unexpected bytes at {hex(off)}"
-data[off+4:off+8] = bytes.fromhex("20008052")
-open(p, "wb").write(data)
+orig = bytes.fromhex("60000054400080520200001420008052")
+patched = bytes.fromhex("60000054200080520200001420008052")
+if patched in data and data.count(orig) == 0:
+    print(f"vold already patched")
+    sys.exit(0)
+hits = []
+start = 0
+while True:
+    idx = data.find(orig, start)
+    if idx == -1:
+        break
+    hits.append(idx)
+    start = idx + 4
+if len(hits) == 1:
+    off = hits[0]
+    print(f"Patching vold STRONGBOX->TEE at {hex(off)}")
+    data[off+4:off+8] = bytes.fromhex("20008052")
+    open(p, "wb").write(data)
+elif len(hits) == 0:
+    print("WARNING: vold STRONGBOX pattern not found; skipping for One UI 8.5 probe", file=sys.stderr)
+else:
+    raise AssertionError(f"Expected 1 vold STRONGBOX pattern, found {len(hits)}: {[hex(h) for h in hits]}")
 PYEOF
 SET_PROP "system" "media.extractor.sec.dolby-lib-version" "3.10"
 if [ -f "$WORK_DIR/system/system/etc/public.libraries-audio.samsung.txt" ]; then
