@@ -1,6 +1,23 @@
 {
   "response": [
     {
+      "datetime": 1798285396,
+      "device": "m55xq",
+      "variant": "m55",
+      "filename": "UN1CA_3.2.1-e054b78_20261226_m55xq-INCREMENTAL_1798273428-sign.zip",
+      "id": "1cf14993497447301ec265f447fa6d0cce6871b96e6d7632dcda968d6836ef7f",
+      "patch": "2026-04-05",
+      "size": 158459073,
+      "sha256": "1cf14993497447301ec265f447fa6d0cce6871b96e6d7632dcda968d6836ef7f",
+      "urls": [
+        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-m55-1798285396/UN1CA_3.2.1-e054b78_20261226_m55xq-INCREMENTAL_1798273428-sign.zip"
+      ],
+      "version": "3.2.1-e054b78",
+      "incremental": true,
+      "source_timestamp": 1798273428,
+      "changelog": "ci: populate OTA changelog from build commit messages\ntarget: m55xq: rename UnicaOTA package to io.unicaota.updater (1.7.0)"
+    },
+    {
       "datetime": 1798273428,
       "device": "m55xq",
       "variant": "m55",
