@@ -214,15 +214,23 @@ GENERATE_UPDATER_SCRIPT()
 {
     local SCRIPT_FILE="$TMP_DIR/META-INF/com/google/android/updater-script"
 
-    local PARTITION_COUNT=0
-
-    [ -f "$TMP_DIR/vendor.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/product.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/system_ext.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/odm.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/vendor_dlkm.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/odm_dlkm.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/system_dlkm.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
+    local PATCH_LIST=()
+    local TOTAL_BYTES=0
+    local p
+    for p in $PARTITIONS_LIST; do
+        if [ -f "$TMP_DIR/$p.transfer.list" ]; then
+            PATCH_LIST+=("$p")
+            local PBYTES=0
+            [ -f "$TMP_DIR/$p.new.dat.br" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat.br")))
+            [ -f "$TMP_DIR/$p.new.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat")))
+            [ -f "$TMP_DIR/$p.patch.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.patch.dat")))
+            [ "$PBYTES" -eq 0 ] && PBYTES=1
+            TOTAL_BYTES=$((TOTAL_BYTES + PBYTES))
+        fi
+    done
+    local PATCH_TOTAL="${#PATCH_LIST[@]}"
+    local VERIFY_INDEX=0
+    local PATCH_INDEX=0
 
     {
         PRINT_ASSERTIONS "$TARGET_BUILD_INFO" || exit 1
@@ -231,16 +239,14 @@ GENERATE_UPDATER_SCRIPT()
 
         # https://android.googlesource.com/platform/build/+/refs/tags/android-16.0.0_r4/tools/releasetools/non_ab_ota.py#397
         echo    'ui_print("Verify partitions...");'
+        echo    'show_progress(0.080000, 0);'
         # https://android.googlesource.com/platform/build/+/refs/tags/android-16.0.0_r4/tools/releasetools/common.py#3492
-        for p in $PARTITIONS_LIST; do
-            if [ ! -f "$TMP_DIR/$p.transfer.list" ]; then
-                continue
-            fi
+        for p in "${PATCH_LIST[@]}"; do
+            VERIFY_INDEX=$((VERIFY_INDEX + 1))
             if [ ! -f "$TMP_DIR/$p.touched_src_sha1" ]; then
-                echo -n 'ui_print("Image '
-                echo -n "$p"
-                echo    ' will be patched unconditionally.");'
+                echo "ui_print(\"[$VERIFY_INDEX/$PATCH_TOTAL] $p will be patched unconditionally.\");"
             else
+                echo "ui_print(\"[$VERIFY_INDEX/$PATCH_TOTAL] Verifying $p...\");"
                 echo -n "if (range_sha1("
                 GET_DEVICE_FROM_MOUNTPOINT "/$p"
                 echo -n ', "'
@@ -280,6 +286,9 @@ GENERATE_UPDATER_SCRIPT()
                 echo    '"));'
                 echo    "endif;"
             fi
+            local VPROG
+            VPROG="$(awk -v i="$VERIFY_INDEX" -v n="$PATCH_TOTAL" 'BEGIN { printf "%.6f", (n > 0 ? i / n : 1.0) }')"
+            echo "set_progress($VPROG);"
         done
 
         if [ "$(CALCULATE_MIN_CACHE_SIZE false)" -gt "0" ]; then
@@ -296,27 +305,27 @@ GENERATE_UPDATER_SCRIPT()
         if $TARGET_USE_DYNAMIC_PARTITIONS; then
             # https://android.googlesource.com/platform/build/+/refs/tags/android-16.0.0_r4/tools/releasetools/common.py#4032
             echo -e "\n# --- Start patching dynamic partitions ---\n"
-            for p in $PARTITIONS_LIST; do
-                if [ ! -f "$TMP_DIR/$p.transfer.list" ]; then
-                    continue
-                fi
+            for p in "${PATCH_LIST[@]}"; do
                 if grep -q "Shrink partition $p " "$TMP_DIR/dynamic_partitions_op_list"; then
+                    PATCH_INDEX=$((PATCH_INDEX + 1))
+                    local PBYTES=0
+                    [ -f "$TMP_DIR/$p.new.dat.br" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat.br")))
+                    [ -f "$TMP_DIR/$p.new.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat")))
+                    [ -f "$TMP_DIR/$p.patch.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.patch.dat")))
+                    local WEIGHT_BYTES="$PBYTES"
+                    [ "$WEIGHT_BYTES" -eq 0 ] && WEIGHT_BYTES=1
+                    local PMB
+                    PMB="$(awk -v b="$PBYTES" 'BEGIN { printf "%.1f", b / 1048576.0 }')"
+                    local FRAC
+                    FRAC="$(awk -v b="$WEIGHT_BYTES" -v t="$TOTAL_BYTES" 'BEGIN { f = (t > 0 ? 0.85 * b / t : 0.85); printf "%.6f", f }')"
+
                     echo -e "\n# Patch partition $p\n"
-                    echo -n 'ui_print("Patching '
-                    echo -n "$p"
                     if [ -s "$TMP_DIR/$p.patch.dat" ]; then
-                        echo -n " image after verification."
+                        echo "ui_print(\"[$PATCH_INDEX/$PATCH_TOTAL] Patching $p ($PMB MiB)...\");"
                     else
-                        echo -n " image unconditionally..."
+                        echo "ui_print(\"[$PATCH_INDEX/$PATCH_TOTAL] Patching $p unconditionally ($PMB MiB)...\");"
                     fi
-                    echo    '");'
-                    if [[ "$p" == "system" ]]; then
-                        echo -n 'show_progress(0.'
-                        echo -n "$(bc -l <<< "9 - $PARTITION_COUNT")"
-                        echo    '00000, 0);'
-                    else
-                        echo    'show_progress(0.100000, 0);'
-                    fi
+                    echo "show_progress($FRAC, 0);"
                     echo -n "block_image_update("
                     GET_DEVICE_FROM_MOUNTPOINT "/$p"
                     echo -n ', package_extract_file("'
@@ -342,27 +351,27 @@ GENERATE_UPDATER_SCRIPT()
             fi
             echo    '));'
         fi
-        for p in $PARTITIONS_LIST; do
-            if [ ! -f "$TMP_DIR/$p.transfer.list" ]; then
-                continue
-            fi
+        for p in "${PATCH_LIST[@]}"; do
             if ! $TARGET_USE_DYNAMIC_PARTITIONS || ! grep -q "Shrink partition $p " "$TMP_DIR/dynamic_partitions_op_list"; then
+                PATCH_INDEX=$((PATCH_INDEX + 1))
+                local PBYTES=0
+                [ -f "$TMP_DIR/$p.new.dat.br" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat.br")))
+                [ -f "$TMP_DIR/$p.new.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat")))
+                [ -f "$TMP_DIR/$p.patch.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.patch.dat")))
+                local WEIGHT_BYTES="$PBYTES"
+                [ "$WEIGHT_BYTES" -eq 0 ] && WEIGHT_BYTES=1
+                local PMB
+                PMB="$(awk -v b="$PBYTES" 'BEGIN { printf "%.1f", b / 1048576.0 }')"
+                local FRAC
+                FRAC="$(awk -v b="$WEIGHT_BYTES" -v t="$TOTAL_BYTES" 'BEGIN { f = (t > 0 ? 0.85 * b / t : 0.85); printf "%.6f", f }')"
+
                 $TARGET_USE_DYNAMIC_PARTITIONS && echo -e "\n# Patch partition $p\n"
-                echo -n 'ui_print("Patching '
-                echo -n "$p"
                 if [ -s "$TMP_DIR/$p.patch.dat" ]; then
-                    echo -n " image after verification."
+                    echo "ui_print(\"[$PATCH_INDEX/$PATCH_TOTAL] Patching $p ($PMB MiB)...\");"
                 else
-                    echo -n " image unconditionally..."
+                    echo "ui_print(\"[$PATCH_INDEX/$PATCH_TOTAL] Patching $p unconditionally ($PMB MiB)...\");"
                 fi
-                echo    '");'
-                if [[ "$p" == "system" ]]; then
-                    echo -n 'show_progress(0.'
-                    echo -n "$(bc -l <<< "9 - $PARTITION_COUNT")"
-                    echo    '00000, 0);'
-                else
-                    echo    'show_progress(0.100000, 0);'
-                fi
+                echo "show_progress($FRAC, 0);"
                 echo -n "block_image_update("
                 GET_DEVICE_FROM_MOUNTPOINT "/$p"
                 echo -n ', package_extract_file("'
@@ -380,6 +389,8 @@ GENERATE_UPDATER_SCRIPT()
             fi
         done
         $TARGET_USE_DYNAMIC_PARTITIONS && echo -e "\n# --- End patching dynamic partitions ---\n"
+
+        echo    'show_progress(0.070000, 5);'
 
         for b in $KERNEL_BINS; do
             if [ -f "$TMP_DIR/$b.img" ]; then
@@ -405,6 +416,7 @@ GENERATE_UPDATER_SCRIPT()
         fi
 
         echo    'set_progress(1.000000);'
+        echo    'ui_print("Update complete.");'
 
         PRINT_SEPARATOR
         echo    'ui_print(" ");'

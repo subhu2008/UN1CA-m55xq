@@ -118,15 +118,22 @@ GENERATE_UPDATER_SCRIPT()
 {
     local SCRIPT_FILE="$TMP_DIR/META-INF/com/google/android/updater-script"
 
-    local PARTITION_COUNT=0
-
-    [ -f "$TMP_DIR/vendor.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/product.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/system_ext.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/odm.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/vendor_dlkm.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/odm_dlkm.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
-    [ -f "$TMP_DIR/system_dlkm.transfer.list" ] && PARTITION_COUNT=$((PARTITION_COUNT + 1))
+    local PATCH_LIST=()
+    local TOTAL_BYTES=0
+    local p
+    for p in $PARTITIONS_LIST; do
+        if [ -f "$TMP_DIR/$p.transfer.list" ]; then
+            PATCH_LIST+=("$p")
+            local PBYTES=0
+            [ -f "$TMP_DIR/$p.new.dat.br" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat.br")))
+            [ -f "$TMP_DIR/$p.new.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat")))
+            [ -f "$TMP_DIR/$p.patch.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.patch.dat")))
+            [ "$PBYTES" -eq 0 ] && PBYTES=1
+            TOTAL_BYTES=$((TOTAL_BYTES + PBYTES))
+        fi
+    done
+    local PATCH_TOTAL="${#PATCH_LIST[@]}"
+    local PATCH_INDEX=0
 
     {
         PRINT_ASSERTIONS "$BUILD_INFO" || exit 1
@@ -145,21 +152,22 @@ GENERATE_UPDATER_SCRIPT()
             fi
             echo    '));'
         fi
-        for p in $PARTITIONS_LIST; do
-            if [ ! -f "$TMP_DIR/$p.transfer.list" ]; then
-                continue
-            fi
+        for p in "${PATCH_LIST[@]}"; do
+            PATCH_INDEX=$((PATCH_INDEX + 1))
+            local PBYTES=0
+            [ -f "$TMP_DIR/$p.new.dat.br" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat.br")))
+            [ -f "$TMP_DIR/$p.new.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.new.dat")))
+            [ -f "$TMP_DIR/$p.patch.dat" ] && PBYTES=$((PBYTES + $(stat -c%s "$TMP_DIR/$p.patch.dat")))
+            local WEIGHT_BYTES="$PBYTES"
+            [ "$WEIGHT_BYTES" -eq 0 ] && WEIGHT_BYTES=1
+            local PMB
+            PMB="$(awk -v b="$PBYTES" 'BEGIN { printf "%.1f", b / 1048576.0 }')"
+            local FRAC
+            FRAC="$(awk -v b="$WEIGHT_BYTES" -v t="$TOTAL_BYTES" 'BEGIN { f = (t > 0 ? 0.90 * b / t : 0.90); printf "%.6f", f }')"
+
             $TARGET_USE_DYNAMIC_PARTITIONS && echo -e "\n# Patch partition $p\n"
-            echo -n 'ui_print("Patching '
-            echo -n "$p image unconditionally..."
-            echo    '");'
-            if [[ "$p" == "system" ]]; then
-                echo -n 'show_progress(0.'
-                echo -n "$(bc -l <<< "9 - $PARTITION_COUNT")"
-                echo    '00000, 0);'
-            else
-                echo    'show_progress(0.100000, 0);'
-            fi
+            echo "ui_print(\"[$PATCH_INDEX/$PATCH_TOTAL] Patching $p ($PMB MiB)...\");"
+            echo "show_progress($FRAC, 0);"
             echo -n "block_image_update("
             GET_DEVICE_FROM_MOUNTPOINT "/$p"
             echo -n ', package_extract_file("'
@@ -176,6 +184,8 @@ GENERATE_UPDATER_SCRIPT()
             echo    '");'
         done
         $TARGET_USE_DYNAMIC_PARTITIONS && echo -e "\n# --- End patching dynamic partitions ---\n"
+
+        echo    'show_progress(0.100000, 10);'
 
         for b in $KERNEL_BINS; do
             if [ -f "$TMP_DIR/$b.img" ]; then
@@ -196,13 +206,12 @@ GENERATE_UPDATER_SCRIPT()
             echo    ");"
         fi
 
-        echo    'show_progress(0.100000, 10);'
-
         if [ -f "$SRC_DIR/target/$TARGET_CODENAME/installer/install-end.edify" ]; then
             cat "$SRC_DIR/target/$TARGET_CODENAME/installer/install-end.edify"
         fi
 
         echo    'set_progress(1.000000);'
+        echo    'ui_print("Installation complete.");'
 
         PRINT_SEPARATOR
         echo    'ui_print(" ");'
