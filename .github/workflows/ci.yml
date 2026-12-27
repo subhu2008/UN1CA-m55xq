@@ -208,7 +208,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish incremental OTA and update manifest
-        if: false && steps.incremental.outputs.built == 'true' && github.event_name != 'pull_request' && matrix.variant != ''
+        if: steps.incremental.outputs.built == 'true' && github.event_name != 'pull_request' && matrix.variant != ''
         env:
           GH_TOKEN: ${{ github.token }}
           VARIANT: ${{ matrix.variant }}
