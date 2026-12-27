@@ -1,0 +1,5 @@
+on post-fs-data
+    mkdir /data/cache/unica_ota 0775 system cache
+    chown system cache /data/cache/unica_ota
+    chmod 0775 /data/cache/unica_ota
+    restorecon /data/cache/unica_ota
