@@ -18,6 +18,43 @@
       "changelog": "m55xq: bundle UnicaOTA 1.9.2 (instant cancel, throttled verify & UI)"
     },
     {
+      "datetime": 1798393984,
+      "device": "m55xq",
+      "variant": "m55s",
+      "filename": "UN1CA_3.2.1-d0275dd_20261227_m55xq-m55s-sign.zip",
+      "id": "2a54110bdac7ca47d737d30789e60d285951cb05413d34634254c3b34e595cc0",
+      "patch": "2026-04-05",
+      "size": 6606761201,
+      "sha256": "2a54110bdac7ca47d737d30789e60d285951cb05413d34634254c3b34e595cc0",
+      "urls": [],
+      "version": "3.2.1-d0275dd",
+      "incremental": false,
+      "source_timestamp": 0,
+      "changelog": "m55xq: bundle UnicaOTA 1.9.2 (instant cancel, throttled verify & UI)",
+      "parts": [
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798393984/UN1CA_3.2.1-d0275dd_20261227_m55xq-m55s-sign.zip.001",
+          "size": 1992294400,
+          "sha256": "2e8fe650ae804b77e49f4dceabd08f9a79379bb988e1e36537de594453688574"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798393984/UN1CA_3.2.1-d0275dd_20261227_m55xq-m55s-sign.zip.002",
+          "size": 1992294400,
+          "sha256": "c261b224124311fcd3f047d9860a18ab518d47c3cb31cc045c2ce62c09725a42"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798393984/UN1CA_3.2.1-d0275dd_20261227_m55xq-m55s-sign.zip.003",
+          "size": 1992294400,
+          "sha256": "aeae88f519718e429b66e27ea6dea5be9b6be1a731f9bbe1430596f3cbb7d331"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798393984/UN1CA_3.2.1-d0275dd_20261227_m55xq-m55s-sign.zip.004",
+          "size": 629878001,
+          "sha256": "ba0a395882ca77d7e53f8d6aab4c4e0c0c9fc3e1d14685439723963c7539b316"
+        }
+      ]
+    },
+    {
       "datetime": 1798381512,
       "device": "m55xq",
       "variant": "m55s",
