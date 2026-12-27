@@ -18,6 +18,43 @@
       "changelog": "ci: publish split full ROMs alongside incremental OTAs\nm55xq: bundle UnicaOTA 1.9.0 (tabs, settings, mirrors, split full ROMs)"
     },
     {
+      "datetime": 1798366775,
+      "device": "m55xq",
+      "variant": "m55s",
+      "filename": "UN1CA_3.2.1-f67380b_20261227_m55xq-m55s-sign.zip",
+      "id": "d403c339c1a0ba2ba28d3100c91f36c6cc7d4c3295d541eb966f631075a6bad0",
+      "patch": "2026-04-05",
+      "size": 6598290594,
+      "sha256": "d403c339c1a0ba2ba28d3100c91f36c6cc7d4c3295d541eb966f631075a6bad0",
+      "urls": [],
+      "version": "3.2.1-f67380b",
+      "incremental": false,
+      "source_timestamp": 0,
+      "changelog": "ci: publish split full ROMs alongside incremental OTAs",
+      "parts": [
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798366775/UN1CA_3.2.1-f67380b_20261227_m55xq-m55s-sign.zip.001",
+          "size": 1992294400,
+          "sha256": "12dbcfcc79b67d3e0cb99b1aad3079dfcee74c4b6f3df876dbf3678192688746"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798366775/UN1CA_3.2.1-f67380b_20261227_m55xq-m55s-sign.zip.002",
+          "size": 1992294400,
+          "sha256": "21d41aa8498e84213686d277ff68bb111ae0cbcb3052876b7cdf5f42873824c9"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798366775/UN1CA_3.2.1-f67380b_20261227_m55xq-m55s-sign.zip.003",
+          "size": 1992294400,
+          "sha256": "d361f738b74e24a46945f144c2f80a0e9069d0ca3c953213ad310002e49429a5"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798366775/UN1CA_3.2.1-f67380b_20261227_m55xq-m55s-sign.zip.004",
+          "size": 621407394,
+          "sha256": "27f7cca6dc0bd2955cce0ab417fd68b70ae239b78ca940ec44337894b73a3617"
+        }
+      ]
+    },
+    {
       "datetime": 1798285337,
       "device": "m55xq",
       "variant": "m55s",
