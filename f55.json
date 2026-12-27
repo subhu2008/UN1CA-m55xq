@@ -1,6 +1,23 @@
 {
   "response": [
     {
+      "datetime": 1798368137,
+      "device": "m55xq",
+      "variant": "f55",
+      "filename": "UN1CA_3.2.1-f67380b_20261227_m55xq-f55-INCREMENTAL_1798285518-sign.zip",
+      "id": "2e720f3dadeb6e9d43551ee02e17546bd09de6963834ffeaf38b5e7ef7fad154",
+      "patch": "2026-04-05",
+      "size": 159419693,
+      "sha256": "2e720f3dadeb6e9d43551ee02e17546bd09de6963834ffeaf38b5e7ef7fad154",
+      "urls": [
+        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-f55-1798368137/UN1CA_3.2.1-f67380b_20261227_m55xq-f55-INCREMENTAL_1798285518-sign.zip"
+      ],
+      "version": "3.2.1-f67380b",
+      "incremental": true,
+      "source_timestamp": 1798285518,
+      "changelog": "ci: publish split full ROMs alongside incremental OTAs\nm55xq: bundle UnicaOTA 1.9.0 (tabs, settings, mirrors, split full ROMs)"
+    },
+    {
       "datetime": 1798285518,
       "device": "m55xq",
       "variant": "f55",
