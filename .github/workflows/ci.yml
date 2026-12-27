@@ -309,11 +309,13 @@ jobs:
               "source_timestamp": int(src_ts) if src_ts else 0,
               "changelog": changelog.strip() or f"Incremental update to {version}",
           }
-          entries = [e for e in entries if e.get("id") != sha256 and e.get("datetime") != entry["datetime"]]
+          entries = [e for e in entries if e.get("id") != sha256 and not (e.get("datetime") == entry["datetime"] and e.get("incremental"))]
           entries.insert(0, entry)
-          entries.sort(key=lambda e: e.get("datetime", 0), reverse=True)
+          inc_entries = sorted([e for e in entries if e.get("incremental")], key=lambda e: e.get("datetime", 0), reverse=True)[:10]
+          full_entries = sorted([e for e in entries if not e.get("incremental")], key=lambda e: e.get("datetime", 0), reverse=True)[:10]
+          merged = sorted(inc_entries + full_entries, key=lambda e: e.get("datetime", 0), reverse=True)
           with open(path, "w", encoding="utf-8") as f:
-              json.dump({"response": entries[:10]}, f, indent=2)
+              json.dump({"response": merged}, f, indent=2)
               f.write("\n")
           PYEOF
 
@@ -334,6 +336,171 @@ jobs:
             done
             if [ "$pushed" != "true" ]; then
               echo "::error::Failed to push ${VARIANT}.json to ota branch"
+              exit 1
+            fi
+          fi
+
+      - name: Publish full ROM and update manifest
+        if: github.event_name != 'pull_request' && matrix.variant != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARIANT: ${{ matrix.variant }}
+          VARIANT_NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          rm -rf "$ODIN_DIR" "$FW_DIR" "$WORK_DIR" "$APKTOOL_DIR"
+          full_zip="$(find out -maxdepth 1 -type f -name '*.zip' ! -name '*INCREMENTAL*' ! -name '*target_files*' -print -quit)"
+          if [ -z "$full_zip" ]; then
+            echo "::error::Full ROM zip not found in out/"
+            exit 1
+          fi
+          zip_name="$(basename "$full_zip")"
+          zip_size="$(wc -c < "$full_zip")"
+          zip_sha256="$(sha256sum "$full_zip" | cut -d ' ' -f 1)"
+          current_target_files="$(find "$OUT_DIR" -maxdepth 1 -type f -name '*target_files.zip' -print -quit || true)"
+          build_info=""
+          if [ -n "$current_target_files" ]; then
+            build_info="$(unzip -p "$current_target_files" build_info.txt 2>/dev/null || true)"
+          fi
+          version="$(grep '^version=' <<< "$build_info" | cut -d '=' -f 2 -s | head -n 1 || true)"
+          patch="$(grep '^security_patch=' <<< "$build_info" | cut -d '=' -f 2 -s | head -n 1 || true)"
+          ts="$(grep '^timestamp=' <<< "$build_info" | cut -d '=' -f 2 -s | head -n 1 || true)"
+          device="$(grep '^device=' <<< "$build_info" | cut -d '=' -f 2 -s | head -n 1 || true)"
+          version="${version:-${ROM_VERSION:-}}"
+          ts="${ts:-${ROM_BUILD_TIMESTAMP:-$(date +%s)}}"
+          device="${device:-${TARGET_CODENAME:-m55xq}}"
+          tag="full-${VARIANT_NAME}-${ts}"
+
+          ota_dir="$RUNNER_TEMP/ota-branch-full"
+          rm -rf "$ota_dir"
+          git clone --depth 1 --single-branch --branch ota \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$ota_dir"
+          manifest_file="$ota_dir/${VARIANT}.json"
+          [ -f "$manifest_file" ] || printf '{\n  "response": []\n}\n' > "$manifest_file"
+
+          prev_sha="$(
+            python3 - "$manifest_file" << 'PYEOF'
+          import json, re, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as f:
+              entries = json.load(f).get("response", [])
+          full_entries = [e for e in entries if not e.get("incremental")]
+          prev = full_entries[0] if full_entries else (entries[0] if entries else None)
+          ver = (prev or {}).get("version", "")
+          m = re.search(r"-([0-9a-f]{7,40})$", ver)
+          print(m.group(1) if m else "")
+          PYEOF
+          )"
+
+          changelog=""
+          if [ -n "$prev_sha" ] && [ "${prev_sha}" != "${GITHUB_SHA:0:${#prev_sha}}" ]; then
+            changelog="$(
+              gh api "repos/${GITHUB_REPOSITORY}/compare/${prev_sha}...${GITHUB_SHA}" \
+                --jq '[.commits[] | .commit.message | split("\n")[0]] | reverse | join("\n")' 2>/dev/null || true
+            )"
+          fi
+          if [ -z "$changelog" ]; then
+            changelog="$(git log -1 --format=%s 2>/dev/null || true)"
+          fi
+          if [ -z "$changelog" ]; then
+            changelog="Full ROM release ${version}"
+          fi
+
+          part_dir="$RUNNER_TEMP/full-rom-parts-${VARIANT}"
+          rm -rf "$part_dir"
+          mkdir -p "$part_dir"
+          parts_json="[]"
+          urls_json="[]"
+
+          if [ "$zip_size" -lt 1992294400 ]; then
+            download_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${zip_name}"
+            urls_json="$(python3 -c 'import json, sys; print(json.dumps([sys.argv[1]]))' "$download_url")"
+            notes="$(printf 'Signed full ROM for %s (%s).\nSHA-256: %s\n\n%s' "$device" "$VARIANT" "$zip_sha256" "$changelog")"
+            gh release create "$tag" "$full_zip" \
+              --title "UN1CA ${VARIANT_NAME} full (${version})" \
+              --notes "$notes" \
+              --latest=false
+          else
+            split --numeric-suffixes=1 -a 3 -b 1900M "$full_zip" "${part_dir}/${zip_name}."
+            mapfile -t part_files < <(find "$part_dir" -maxdepth 1 -type f | sort)
+            parts_json="$(
+              python3 - "$GITHUB_REPOSITORY" "$tag" "${part_files[@]}" << 'PYEOF'
+          import hashlib, json, os, sys
+          repo, tag = sys.argv[1], sys.argv[2]
+          parts = []
+          for p in sys.argv[3:]:
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              name = os.path.basename(p)
+              parts.append({
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                  "size": os.path.getsize(p),
+                  "sha256": h.hexdigest(),
+              })
+          print(json.dumps(parts))
+          PYEOF
+            )"
+            notes="$(printf 'Signed full ROM for %s (%s), split into %d parts (< 2 GB each for GitHub Releases).\n\nUnicaOTA 1.9.0+ downloads and merges these automatically.\nManual merge: cat %s.* > %s\nFull ZIP SHA-256: %s\n\n%s' "$device" "$VARIANT" "${#part_files[@]}" "$zip_name" "$zip_name" "$zip_sha256" "$changelog")"
+            gh release create "$tag" "${part_files[@]}" \
+              --title "UN1CA ${VARIANT_NAME} full (${version})" \
+              --notes "$notes" \
+              --latest=false
+          fi
+          rm -rf "$part_dir"
+
+          python3 - "$manifest_file" "$zip_sha256" "$device" "$VARIANT" "$zip_name" "$patch" "$zip_size" "$urls_json" "$parts_json" "$version" "$ts" "$changelog" << 'PYEOF'
+          import json, sys
+          path, sha256, device, variant, filename, patch, size, urls_raw, parts_raw, version, ts, changelog = sys.argv[1:]
+          with open(path, "r", encoding="utf-8") as f:
+              data = json.load(f)
+          entries = data.get("response", [])
+          parts = json.loads(parts_raw)
+          urls = json.loads(urls_raw)
+          entry = {
+              "datetime": int(ts),
+              "device": device,
+              "variant": variant,
+              "filename": filename,
+              "id": sha256,
+              "patch": patch,
+              "size": int(size),
+              "sha256": sha256,
+              "urls": urls,
+              "version": version,
+              "incremental": False,
+              "source_timestamp": 0,
+              "changelog": changelog.strip() or f"Full ROM release {version}",
+          }
+          if parts:
+              entry["parts"] = parts
+          entries = [e for e in entries if e.get("id") != sha256 and not (e.get("datetime") == entry["datetime"] and not e.get("incremental"))]
+          entries.insert(0, entry)
+          inc_entries = sorted([e for e in entries if e.get("incremental")], key=lambda e: e.get("datetime", 0), reverse=True)[:10]
+          full_entries = sorted([e for e in entries if not e.get("incremental")], key=lambda e: e.get("datetime", 0), reverse=True)[:10]
+          merged = sorted(inc_entries + full_entries, key=lambda e: e.get("datetime", 0), reverse=True)
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump({"response": merged}, f, indent=2)
+              f.write("\n")
+          PYEOF
+
+          git -C "$ota_dir" config user.name "github-actions[bot]"
+          git -C "$ota_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$ota_dir" add "${VARIANT}.json"
+          if ! git -C "$ota_dir" diff --cached --quiet; then
+            git -C "$ota_dir" commit -m "ota(${VARIANT}): publish full ${zip_name}"
+            pushed=false
+            for attempt in 1 2 3 4 5; do
+              echo "Push attempt $attempt for full ${VARIANT}.json"
+              if git -C "$ota_dir" push origin ota; then
+                pushed=true
+                break
+              fi
+              sleep 3
+              git -C "$ota_dir" pull --rebase origin ota
+            done
+            if [ "$pushed" != "true" ]; then
+              echo "::error::Failed to push full ${VARIANT}.json to ota branch"
               exit 1
             fi
           fi
