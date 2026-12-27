@@ -1,0 +1,4 @@
+id=droidspaces
+name=Droidspaces
+author=subhu2008
+description=Bundles Droidspaces as an upgradable system app with native init daemon service, symlink, and SELinux policy.
