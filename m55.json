@@ -18,6 +18,43 @@
       "changelog": "docs: credit Ravindu Deshan for Droidspaces\nm55xq: bundle UnicaOTA 1.9.1 and ensure /data/cache/unica_ota permissions\nm55xq: add Droidspaces system app and init daemon patch"
     },
     {
+      "datetime": 1798381557,
+      "device": "m55xq",
+      "variant": "m55",
+      "filename": "UN1CA_3.2.1-421205b_20261227_m55xq-sign.zip",
+      "id": "ccacc8c8e27da6104e0d5ef3076713bc00193827d5f7aa86d4a197375bed3104",
+      "patch": "2026-04-05",
+      "size": 6605523470,
+      "sha256": "ccacc8c8e27da6104e0d5ef3076713bc00193827d5f7aa86d4a197375bed3104",
+      "urls": [],
+      "version": "3.2.1-421205b",
+      "incremental": false,
+      "source_timestamp": 0,
+      "changelog": "docs: credit Ravindu Deshan for Droidspaces\nm55xq: bundle UnicaOTA 1.9.1 and ensure /data/cache/unica_ota permissions\nm55xq: add Droidspaces system app and init daemon patch",
+      "parts": [
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798381557/UN1CA_3.2.1-421205b_20261227_m55xq-sign.zip.001",
+          "size": 1992294400,
+          "sha256": "31a85d7a7ee5584c3f4972342f1b91552ffa13b00a75a564762c63f395b8068e"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798381557/UN1CA_3.2.1-421205b_20261227_m55xq-sign.zip.002",
+          "size": 1992294400,
+          "sha256": "cd8511f6e39f4a22c6462d94527724ceded835c10ecef6f49a6237dcd58a44c6"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798381557/UN1CA_3.2.1-421205b_20261227_m55xq-sign.zip.003",
+          "size": 1992294400,
+          "sha256": "78b155dd3cb89ed3bd14819d05bfcffafe3b9514c9ed2932387cbdc870d398da"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798381557/UN1CA_3.2.1-421205b_20261227_m55xq-sign.zip.004",
+          "size": 628640270,
+          "sha256": "5067b691d6268f9f94cfdd5289c27d978410920151b4db75da663b6e7efcf620"
+        }
+      ]
+    },
+    {
       "datetime": 1798366637,
       "device": "m55xq",
       "variant": "m55",
