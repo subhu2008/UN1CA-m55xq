@@ -18,6 +18,43 @@
       "changelog": "docs: credit Ravindu Deshan for Droidspaces\nm55xq: bundle UnicaOTA 1.9.1 and ensure /data/cache/unica_ota permissions\nm55xq: add Droidspaces system app and init daemon patch"
     },
     {
+      "datetime": 1798381512,
+      "device": "m55xq",
+      "variant": "m55s",
+      "filename": "UN1CA_3.2.1-421205b_20261227_m55xq-m55s-sign.zip",
+      "id": "261fa331447c8606d87c77d4cf8d353586bbb9e09d6a26688a0d448c881b3679",
+      "patch": "2026-04-05",
+      "size": 6605443811,
+      "sha256": "261fa331447c8606d87c77d4cf8d353586bbb9e09d6a26688a0d448c881b3679",
+      "urls": [],
+      "version": "3.2.1-421205b",
+      "incremental": false,
+      "source_timestamp": 0,
+      "changelog": "docs: credit Ravindu Deshan for Droidspaces\nm55xq: bundle UnicaOTA 1.9.1 and ensure /data/cache/unica_ota permissions\nm55xq: add Droidspaces system app and init daemon patch",
+      "parts": [
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798381512/UN1CA_3.2.1-421205b_20261227_m55xq-m55s-sign.zip.001",
+          "size": 1992294400,
+          "sha256": "80affd83e5f7cec3bef6f6bca664502365af72feaa5882fb5328a7d7c8aea955"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798381512/UN1CA_3.2.1-421205b_20261227_m55xq-m55s-sign.zip.002",
+          "size": 1992294400,
+          "sha256": "a595aa22af4731d9a938e64140ddb59b310389ccc907631110b1f2ff0d975d66"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798381512/UN1CA_3.2.1-421205b_20261227_m55xq-m55s-sign.zip.003",
+          "size": 1992294400,
+          "sha256": "11a2592bcb63222742f9335fac5e17b655460e7857bcaf047b96c5d87412e01d"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55s-1798381512/UN1CA_3.2.1-421205b_20261227_m55xq-m55s-sign.zip.004",
+          "size": 628560611,
+          "sha256": "3fa4700a4c8509e5d7d8e900d56a2a942626e9f6117c00525cf575577e739393"
+        }
+      ]
+    },
+    {
       "datetime": 1798366775,
       "device": "m55xq",
       "variant": "m55s",
