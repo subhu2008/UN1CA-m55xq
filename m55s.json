@@ -1,6 +1,23 @@
 {
   "response": [
     {
+      "datetime": 1798393984,
+      "device": "m55xq",
+      "variant": "m55s",
+      "filename": "UN1CA_3.2.1-d0275dd_20261227_m55xq-m55s-INCREMENTAL_1798381512-sign.zip",
+      "id": "1ce71644a12bb35abeea1e097670221db0c5e02988bc8268dee198c627d3e56e",
+      "patch": "2026-04-05",
+      "size": 161656519,
+      "sha256": "1ce71644a12bb35abeea1e097670221db0c5e02988bc8268dee198c627d3e56e",
+      "urls": [
+        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-m55s-1798393984/UN1CA_3.2.1-d0275dd_20261227_m55xq-m55s-INCREMENTAL_1798381512-sign.zip"
+      ],
+      "version": "3.2.1-d0275dd",
+      "incremental": true,
+      "source_timestamp": 1798381512,
+      "changelog": "m55xq: bundle UnicaOTA 1.9.2 (instant cancel, throttled verify & UI)"
+    },
+    {
       "datetime": 1798381512,
       "device": "m55xq",
       "variant": "m55s",
