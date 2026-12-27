@@ -18,6 +18,43 @@
       "changelog": "ci: publish split full ROMs alongside incremental OTAs\nm55xq: bundle UnicaOTA 1.9.0 (tabs, settings, mirrors, split full ROMs)"
     },
     {
+      "datetime": 1798366637,
+      "device": "m55xq",
+      "variant": "m55",
+      "filename": "UN1CA_3.2.1-f67380b_20261227_m55xq-sign.zip",
+      "id": "ce484c63e25556d5762ab5ff55a639bd3ee2e7929b8278fe36194a0c62091a71",
+      "patch": "2026-04-05",
+      "size": 6598127954,
+      "sha256": "ce484c63e25556d5762ab5ff55a639bd3ee2e7929b8278fe36194a0c62091a71",
+      "urls": [],
+      "version": "3.2.1-f67380b",
+      "incremental": false,
+      "source_timestamp": 0,
+      "changelog": "ci: publish split full ROMs alongside incremental OTAs",
+      "parts": [
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798366637/UN1CA_3.2.1-f67380b_20261227_m55xq-sign.zip.001",
+          "size": 1992294400,
+          "sha256": "475187d6fdf4e929a523950ab91b8f4bd0c0e7076ad9aa45cf3af5c88d4365c5"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798366637/UN1CA_3.2.1-f67380b_20261227_m55xq-sign.zip.002",
+          "size": 1992294400,
+          "sha256": "419178165903af9214820ed015713d6de4273e045e4ad207a0e62e07256e38a0"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798366637/UN1CA_3.2.1-f67380b_20261227_m55xq-sign.zip.003",
+          "size": 1992294400,
+          "sha256": "725dfea55a50d9b03a481a62191e9abcec7009f7fed10d69aa5344d5973bd3a5"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798366637/UN1CA_3.2.1-f67380b_20261227_m55xq-sign.zip.004",
+          "size": 621244754,
+          "sha256": "2a2e6d6f2d6ea4d9aa3ec29cefe337726206f1e1f81f2398ae3478a097a40409"
+        }
+      ]
+    },
+    {
       "datetime": 1798285396,
       "device": "m55xq",
       "variant": "m55",
