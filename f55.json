@@ -18,6 +18,43 @@
       "changelog": "ci: publish split full ROMs alongside incremental OTAs\nm55xq: bundle UnicaOTA 1.9.0 (tabs, settings, mirrors, split full ROMs)"
     },
     {
+      "datetime": 1798368137,
+      "device": "m55xq",
+      "variant": "f55",
+      "filename": "UN1CA_3.2.1-f67380b_20261227_m55xq-f55-sign.zip",
+      "id": "9dc9b867fee153c17dc8cf5ff75312c41e6cdc35efadda22ce4d633bb4657dd5",
+      "patch": "2026-04-05",
+      "size": 6598131548,
+      "sha256": "9dc9b867fee153c17dc8cf5ff75312c41e6cdc35efadda22ce4d633bb4657dd5",
+      "urls": [],
+      "version": "3.2.1-f67380b",
+      "incremental": false,
+      "source_timestamp": 0,
+      "changelog": "ci: publish split full ROMs alongside incremental OTAs",
+      "parts": [
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-f55-1798368137/UN1CA_3.2.1-f67380b_20261227_m55xq-f55-sign.zip.001",
+          "size": 1992294400,
+          "sha256": "dde531a6e2e42e9aee807e61efc50b2d142c42bce16754b08c024505dbd5b85d"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-f55-1798368137/UN1CA_3.2.1-f67380b_20261227_m55xq-f55-sign.zip.002",
+          "size": 1992294400,
+          "sha256": "59b8d14b58db73f12aea4ee36289836e4c4d2a03d502eb5ae3019ab39059b057"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-f55-1798368137/UN1CA_3.2.1-f67380b_20261227_m55xq-f55-sign.zip.003",
+          "size": 1992294400,
+          "sha256": "96cc002cbfec199d265b98a6f43bfe0ff5ac53fb1f6462fbdbd64ddbbd6bc7ec"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-f55-1798368137/UN1CA_3.2.1-f67380b_20261227_m55xq-f55-sign.zip.004",
+          "size": 621248348,
+          "sha256": "127bb07e4a111a08c826caa4139ccb2c7832fd43c2c141c4119e77447ed00061"
+        }
+      ]
+    },
+    {
       "datetime": 1798285518,
       "device": "m55xq",
       "variant": "f55",
