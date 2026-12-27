@@ -1,6 +1,23 @@
 {
   "response": [
     {
+      "datetime": 1798381557,
+      "device": "m55xq",
+      "variant": "m55",
+      "filename": "UN1CA_3.2.1-421205b_20261227_m55xq-INCREMENTAL_1798366637-sign.zip",
+      "id": "f1756963d141f853d59926defdf2b90001fdac5c948996d813849597cf024e5f",
+      "patch": "2026-04-05",
+      "size": 164344364,
+      "sha256": "f1756963d141f853d59926defdf2b90001fdac5c948996d813849597cf024e5f",
+      "urls": [
+        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-m55-1798381557/UN1CA_3.2.1-421205b_20261227_m55xq-INCREMENTAL_1798366637-sign.zip"
+      ],
+      "version": "3.2.1-421205b",
+      "incremental": true,
+      "source_timestamp": 1798366637,
+      "changelog": "docs: credit Ravindu Deshan for Droidspaces\nm55xq: bundle UnicaOTA 1.9.1 and ensure /data/cache/unica_ota permissions\nm55xq: add Droidspaces system app and init daemon patch"
+    },
+    {
       "datetime": 1798366637,
       "device": "m55xq",
       "variant": "m55",
