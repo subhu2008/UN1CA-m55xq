@@ -1,6 +1,23 @@
 {
   "response": [
     {
+      "datetime": 1798394098,
+      "device": "m55xq",
+      "variant": "m55",
+      "filename": "UN1CA_3.2.1-d0275dd_20261227_m55xq-INCREMENTAL_1798381557-sign.zip",
+      "id": "4ba9bdf83d8e96c047244e55337613deb2f5b879776c9b7bf5eb49db4bd2e425",
+      "patch": "2026-04-05",
+      "size": 158493628,
+      "sha256": "4ba9bdf83d8e96c047244e55337613deb2f5b879776c9b7bf5eb49db4bd2e425",
+      "urls": [
+        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-m55-1798394098/UN1CA_3.2.1-d0275dd_20261227_m55xq-INCREMENTAL_1798381557-sign.zip"
+      ],
+      "version": "3.2.1-d0275dd",
+      "incremental": true,
+      "source_timestamp": 1798381557,
+      "changelog": "m55xq: bundle UnicaOTA 1.9.2 (instant cancel, throttled verify & UI)"
+    },
+    {
       "datetime": 1798381557,
       "device": "m55xq",
       "variant": "m55",
@@ -226,23 +243,6 @@
       "incremental": true,
       "source_timestamp": 1798116848,
       "changelog": "Incremental update to 3.2.1-8187f51"
-    },
-    {
-      "datetime": 1798116848,
-      "device": "m55xq",
-      "variant": "m55",
-      "filename": "UN1CA_3.2.1-7afe819_20261224_m55xq-INCREMENTAL_1798058047-sign.zip",
-      "id": "2d4e55e6a81a089f455ca40f435f1fca906431babfbe2333fe730025d7f3d775",
-      "patch": "2026-04-05",
-      "size": 164377285,
-      "sha256": "2d4e55e6a81a089f455ca40f435f1fca906431babfbe2333fe730025d7f3d775",
-      "urls": [
-        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-m55-1798116848/UN1CA_3.2.1-7afe819_20261224_m55xq-INCREMENTAL_1798058047-sign.zip"
-      ],
-      "version": "3.2.1-7afe819",
-      "incremental": true,
-      "source_timestamp": 1798058047,
-      "changelog": "Incremental update to 3.2.1-7afe819"
     }
   ]
 }
