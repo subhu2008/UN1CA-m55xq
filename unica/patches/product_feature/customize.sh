@@ -1067,26 +1067,59 @@ fi
 # SEC_PRODUCT_FEATURE_RIL_FEATURES
 if [[ "$SOURCE_RIL_FEATURES" != "$TARGET_RIL_FEATURES" ]]; then
     if [[ "$SOURCE_RIL_FEATURES" != "none" ]]; then
-        SMALI_PATCH "system" "system/framework/framework.jar" \
-            "$TELEPHONY_FEATURES" "replaceall" \
+        DECODE_APK "system" "system/framework/telephony-common.jar"
+        DECODE_APK "system" "system/priv-app/TeleService/TeleService.apk"
+        python3 - \
             "$SOURCE_RIL_FEATURES" \
-            "${TARGET_RIL_FEATURES//none/}"
-        SMALI_PATCH "system" "system/framework/telephony-common.jar" \
-            "smali/com/android/internal/telephony/TelephonyLogger.smali" "replace" \
-            "dump(Ljava/io/FileDescriptor;Ljava/io/PrintWriter;[Ljava/lang/String;)V" \
-            "$SOURCE_RIL_FEATURES" \
-            "${TARGET_RIL_FEATURES//none/}"
-        # SamsungProductFeatureTag is not present in every TeleService release.
-        if [ -f "$APKTOOL_DIR/system/priv-app/TeleService/TeleService.apk/smali/com/samsung/telephony/model/feature/tag/SamsungProductFeatureTag.smali" ]; then
-            SMALI_PATCH "system" "system/priv-app/TeleService/TeleService.apk" \
-                "smali/com/samsung/telephony/model/feature/tag/SamsungProductFeatureTag.smali" "replaceall" \
-                "$SOURCE_RIL_FEATURES" \
-                "${TARGET_RIL_FEATURES//none/}"
-        fi
-        SMALI_PATCH "system" "system/priv-app/TeleService/TeleService.apk" \
-            "smali/com/samsung/telephony/model/feature/SamsungFeatureSatellite.smali" "replaceall" \
-            "$SOURCE_RIL_FEATURES" \
-            "${TARGET_RIL_FEATURES//none/}"
+            "${TARGET_RIL_FEATURES//none/}" \
+            "$APKTOOL_DIR/system/framework/framework.jar/$TELEPHONY_FEATURES" \
+            "$APKTOOL_DIR/system/framework/telephony-common.jar/smali/com/android/internal/telephony/TelephonyLogger.smali" \
+            "$APKTOOL_DIR/system/priv-app/TeleService/TeleService.apk/smali/com/samsung/telephony/model/feature/tag/SamsungProductFeatureTag.smali" \
+            "$APKTOOL_DIR/system/priv-app/TeleService/TeleService.apk/smali/com/samsung/telephony/model/feature/SamsungFeatureSatellite.smali" << 'PYEOF'
+import os, re, sys
+
+src, dst = sys.argv[1], sys.argv[2]
+files = [f for f in sys.argv[3:] if os.path.isfile(f)]
+assert files, "No RIL feature smali files found"
+
+def find_feature_strings(txt):
+    vals = []
+    for m in re.finditer(r'const-string(?:/jumbo)? [vp]\d+, "([^"]*)"', txt):
+        v = m.group(1)
+        if " " in v and (("cdmaless" in v) or ("satellite_carrier" in v) or ("onebinary" in v)):
+            vals.append(v)
+    return vals
+
+actual = src
+if not any(f'"{src}"' in open(f, "r", encoding="utf-8").read() for f in files):
+    found = set()
+    for f in files:
+        found.update(find_feature_strings(open(f, "r", encoding="utf-8").read()))
+    if len(found) == 1:
+        actual = next(iter(found))
+        print(f"Detected RIL_FEATURES={actual!r} (expected {src!r})")
+    elif len(found) > 1:
+        raise AssertionError(f"Ambiguous RIL_FEATURES candidates found: {sorted(found)}")
+    else:
+        print(f"NOTE: No RIL_FEATURES list string found (expected {src!r}); S9210 base appears to use empty/none RIL_FEATURES")
+        sys.exit(0)
+
+if actual == dst:
+    print(f"RIL_FEATURES already equals {dst!r}")
+    sys.exit(0)
+
+replaced = 0
+for f in files:
+    txt = open(f, "r", encoding="utf-8").read()
+    old_lit = f'"{actual}"'
+    new_lit = f'"{dst}"'
+    cnt = txt.count(old_lit)
+    if cnt:
+        open(f, "w", encoding="utf-8").write(txt.replace(old_lit, new_lit))
+        print(f"Replaced {cnt} occurrence(s) of {old_lit} -> {new_lit} in {f}")
+        replaced += cnt
+assert replaced > 0, f"Failed to replace {actual!r} in any RIL feature file: {files}"
+PYEOF
     else
         # TODO handle this condition
         LOG_MISSING_PATCHES "SOURCE_RIL_FEATURES" "TARGET_RIL_FEATURES"
