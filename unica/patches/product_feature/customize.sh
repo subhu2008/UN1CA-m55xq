@@ -467,6 +467,43 @@ if [[ "$SOURCE_FINGERPRINT_CONFIG_SENSOR" != "$TARGET_FINGERPRINT_CONFIG_SENSOR"
                     if [[ "$TARGET_CODENAME" == "r8s" ]]; then
                         APPLY_PATCH "system_ext" "priv-app/SystemUI/SystemUI.apk" \
                             "$MODPATH/fingerprint/optical_fod/SystemUI.apk/0002-Read-optical-sensor-feature-in-native-UI.patch"
+                    elif [[ "$TARGET_CODENAME" == "m55xq" ]]; then
+                        DECODE_APK "system_ext" "priv-app/SystemUI/SystemUI.apk"
+                        SYSUI_DEVICE_TYPE="$(find "$APKTOOL_DIR/system_ext/priv-app/SystemUI/SystemUI.apk" \
+                            -type f -path '*/com/android/systemui/util/DeviceType.smali' -printf '%P\n')"
+                        if [[ -z "$SYSUI_DEVICE_TYPE" || "$SYSUI_DEVICE_TYPE" == *$'\n'* ]]; then
+                            ABORT "Expected one DeviceType.smali in SystemUI.apk, got: $SYSUI_DEVICE_TYPE"
+                        fi
+                        LOG "- Reading optical fingerprint feature dynamically in $SYSUI_DEVICE_TYPE"
+                        python3 - "$APKTOOL_DIR/system_ext/priv-app/SystemUI/SystemUI.apk/$SYSUI_DEVICE_TYPE" << 'PYEOF'
+import re, sys
+
+p = sys.argv[1]
+txt = open(p, "r", encoding="utf-8").read()
+pattern = re.compile(
+    r'(if-ne (v\d+), (v\d+), (:cond_\w+)\n\n)'
+    r'    sput v\d+, Lcom/android/systemui/util/DeviceType;->supportOpticalFingerprint:I'
+)
+matches = list(pattern.finditer(txt))
+assert len(matches) == 1, f"Expected 1 supportOpticalFingerprint cache init in {p}, got {len(matches)}"
+m = matches[0]
+header, r0, r1, _ = m.groups()
+replacement = (
+    f"{header}"
+    f"    invoke-static {{}}, Lcom/samsung/android/feature/SemFloatingFeature;->getInstance()Lcom/samsung/android/feature/SemFloatingFeature;\n\n"
+    f"    move-result-object {r0}\n\n"
+    f"    const-string {r1}, \"SEC_FLOATING_FEATURE_BIOAUTH_CONFIG_FINGERPRINT_FEATURES\"\n\n"
+    f"    invoke-virtual {{{r0}, {r1}}}, Lcom/samsung/android/feature/SemFloatingFeature;->getString(Ljava/lang/String;)Ljava/lang/String;\n\n"
+    f"    move-result-object {r0}\n\n"
+    f"    const-string {r1}, \"optical\"\n\n"
+    f"    invoke-virtual {{{r0}, {r1}}}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z\n\n"
+    f"    move-result {r0}\n\n"
+    f"    sput {r0}, Lcom/android/systemui/util/DeviceType;->supportOpticalFingerprint:I"
+)
+txt = txt[:m.start()] + replacement + txt[m.end():]
+open(p, "w", encoding="utf-8").write(txt)
+PYEOF
+                        unset SYSUI_DEVICE_TYPE
                     fi
                 else
                     APPLY_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
