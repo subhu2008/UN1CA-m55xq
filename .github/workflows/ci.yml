@@ -5,7 +5,7 @@ on:
   pull_request:
   push:
     branches:
-      - 'sixteen'
+      - 'sixteen-8.5'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -208,7 +208,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish incremental OTA and update manifest
-        if: steps.incremental.outputs.built == 'true' && github.event_name != 'pull_request' && matrix.variant != ''
+        if: false
         env:
           GH_TOKEN: ${{ github.token }}
           VARIANT: ${{ matrix.variant }}
