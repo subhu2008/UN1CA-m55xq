@@ -198,8 +198,6 @@ if len(hits) == 1:
     print(f"Patching vold STRONGBOX->TEE at {hex(off)}")
     data[off+4:off+8] = bytes.fromhex("20008052")
     open(p, "wb").write(data)
-elif len(hits) == 0:
-    print("WARNING: vold STRONGBOX pattern not found; skipping for One UI 8.5 probe", file=sys.stderr)
 else:
     raise AssertionError(f"Expected 1 vold STRONGBOX pattern, found {len(hits)}: {[hex(h) for h in hits]}")
 PYEOF
@@ -448,31 +446,17 @@ PYEOF
 # Integer.parseInt(null) when adaptive brightness is toggled.
 DECODE_APK "system_ext" "priv-app/SystemUI/SystemUI.apk"
 python3 - "$APKTOOL_DIR/system_ext/priv-app/SystemUI/SystemUI.apk" << 'PYEOF'
-import glob, os, sys
+import glob, sys
 
 root = sys.argv[1]
 paths = glob.glob(root + "/smali*/com/android/systemui/settings/brightness/BrightnessObserver.smali")
-if not paths:
-    hits = []
-    for base, _, files in os.walk(root):
-        if not os.path.basename(base).startswith("smali") and "/smali" not in base:
-            continue
-        for fn in files:
-            if fn.endswith(".smali"):
-                fp = os.path.join(base, fn)
-                if "high_brightness_mode_pms_enter" in open(fp, errors="ignore").read():
-                    hits.append(fp)
-    print(f"WARNING: BrightnessObserver.smali not found; high_brightness_mode_pms_enter hits: {hits}", file=sys.stderr)
-    sys.exit(0)
 assert len(paths) == 1, f"Expected one BrightnessObserver.smali, got {paths}"
 p = paths[0]
 txt = open(p).read()
 
 old_call = "    invoke-static {v1}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I"
 new_call = "    invoke-static {v1}, Lcom/android/systemui/settings/brightness/BrightnessObserver;->safeParseInt(Ljava/lang/String;)I"
-if txt.count(old_call) != 1:
-    print(f"WARNING: Expected one parseInt call in {p}, got {txt.count(old_call)}; skipping", file=sys.stderr)
-    sys.exit(0)
+assert txt.count(old_call) == 1, f"Expected one parseInt call in {p}, got {txt.count(old_call)}"
 txt = txt.replace(old_call, new_call, 1)
 
 helper = """.method private static safeParseInt(Ljava/lang/String;)I
@@ -503,9 +487,7 @@ helper = """.method private static safeParseInt(Ljava/lang/String;)I
 .end method
 
 """
-if txt.count("# virtual methods\n") != 1:
-    print(f"WARNING: Expected one virtual methods section in {p}; skipping", file=sys.stderr)
-    sys.exit(0)
+assert txt.count("# virtual methods\n") == 1, f"Expected one virtual methods section in {p}"
 txt = txt.replace("# virtual methods\n", helper + "# virtual methods\n", 1)
 open(p, "w").write(txt)
 PYEOF
@@ -516,9 +498,7 @@ import glob, sys
 
 root = sys.argv[1]
 paths = glob.glob(root + "/smali*/com/android/systemui/edgelighting/effect/view/DrawEdgeLayout.smali")
-if len(paths) != 1:
-    print(f"WARNING: Expected one DrawEdgeLayout.smali, got {paths}; skipping", file=sys.stderr)
-    sys.exit(0)
+assert len(paths) == 1, f"Expected one DrawEdgeLayout.smali, got {paths}"
 p = paths[0]
 txt = open(p).read()
 
@@ -532,9 +512,7 @@ new = """    int-to-float v1, v2
     const v1, 0x3f19999a    # 0.6f
 
     mul-float v11, v11, v1"""
-if txt.count(old) != 1:
-    print(f"WARNING: Expected one v11 corner radius calc in {p}, got {txt.count(old)}; skipping", file=sys.stderr)
-    sys.exit(0)
+assert txt.count(old) == 1, f"Expected one v11 corner radius calc in {p}, got {txt.count(old)}"
 txt = txt.replace(old, new, 1)
 open(p, "w").write(txt)
 PYEOF
