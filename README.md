@@ -99,4 +99,5 @@ A special thanks goes to the following for their invaluable contributions in no 
 - **[iDrinkCoffee](https://github.com/iDrinkCoffee-TG)** and **[RisenID](https://github.com/RisenID)** for their support
 - **[LineageOS Team](https://www.lineageos.org/)** for their original [OTA updater implementation](https://github.com/LineageOS/android_packages_apps_Updater)
 - **[Ravindu Deshan](https://github.com/ravindu644)** for [Droidspaces](https://github.com/ravindu644/Droidspaces-OSS)
+- **[ArtisanROM](https://github.com/ArtisanROM/ArtisanROM)** for One UI 8.5 (`sixteen-qpr2`) compatibility patches and reference implementations
 - *All the UN1CA project forks, contributors, testers and users ❤️*
