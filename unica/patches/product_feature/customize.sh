@@ -852,11 +852,46 @@ if ! $PRESERVE_NATIVE_DISPLAY_STACK && [[ "$SOURCE_LCD_CONFIG_HFR_MODE" != "$TAR
         "<clinit>()V" \
         "$SOURCE_LCD_CONFIG_HFR_MODE" \
         "$TARGET_LCD_CONFIG_HFR_MODE"
-    SMALI_PATCH "system" "system/framework/gamemanager.jar" \
-        "smali/com/samsung/android/game/GameManagerService.smali" "replace" \
-        "isVariableRefreshRateSupported()Ljava/lang/String;" \
-        "$SOURCE_LCD_CONFIG_HFR_MODE" \
-        "$TARGET_LCD_CONFIG_HFR_MODE"
+    DECODE_APK "system" "system/framework/gamemanager.jar"
+    GAMEMGR_VRR_SMALI="$(find "$APKTOOL_DIR/system/framework/gamemanager.jar" \
+        -type f \( -path '*/com/samsung/android/game/GameManagerService.smali' -o -path '*/com/samsung/android/game/VrrManager.smali' \) \
+        -exec grep -lE '^\.method.*isVariableRefreshRateSupported\(\)Ljava/lang/String;' {} + | \
+        sed "s|^$APKTOOL_DIR/system/framework/gamemanager.jar/||")"
+    if [[ -z "$GAMEMGR_VRR_SMALI" || "$GAMEMGR_VRR_SMALI" == *$'\n'* ]]; then
+        ABORT "Expected one gamemanager.jar class defining isVariableRefreshRateSupported()Ljava/lang/String;, got: $GAMEMGR_VRR_SMALI"
+    fi
+    LOG "- Patching HFR mode in gamemanager.jar ($GAMEMGR_VRR_SMALI)"
+    python3 - "$APKTOOL_DIR/system/framework/gamemanager.jar/$GAMEMGR_VRR_SMALI" \
+        "$SOURCE_LCD_CONFIG_HFR_MODE" "$TARGET_LCD_CONFIG_HFR_MODE" << 'PYEOF'
+import re, sys
+
+p, src, dst = sys.argv[1:4]
+txt = open(p, "r", encoding="utf-8").read()
+
+def patch_method(sig_regex, label):
+    global txt
+    m = re.search(rf'(\.method[^\n]*{sig_regex}\n)(.*?)(^\.end method)', txt, flags=re.M | re.S)
+    if not m:
+        return False
+    hdr, body, end = m.groups()
+    pat = re.compile(rf'(    const-string(?:/jumbo)? [vp]\d+, "){re.escape(src)}(")')
+    hits = list(pat.finditer(body))
+    if len(hits) == 1:
+        new_body = body[:hits[0].end(1)] + dst + body[hits[0].start(2):]
+        txt = txt[:m.start()] + hdr + new_body + end + txt[m.end():]
+        print(f"Patched HFR_MODE {src!r} -> {dst!r} in {label} of {p}")
+        return True
+    if len(hits) > 1:
+        raise AssertionError(f"Expected 1 occurrence of {src!r} in {label} of {p}, found {len(hits)}")
+    return False
+
+if not patch_method(r'isVariableRefreshRateSupported\(\)Ljava/lang/String;', "isVariableRefreshRateSupported()"):
+    if not patch_method(r'constructor <init>\([^)]*\)V', "<init>()"):
+        raise AssertionError(f"Could not find HFR_MODE string {src!r} in isVariableRefreshRateSupported() or <init>() of {p}")
+
+open(p, "w", encoding="utf-8").write(txt)
+PYEOF
+    unset GAMEMGR_VRR_SMALI
     SMALI_PATCH "system" "system/framework/secinputdev-service.jar" \
         "smali/com/samsung/android/hardware/secinputdev/utils/SemInputFeatures.smali" "replaceall" \
         "\\\"$SOURCE_LCD_CONFIG_HFR_MODE\\\"" \
