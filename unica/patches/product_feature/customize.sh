@@ -677,19 +677,125 @@ if ! $PRESERVE_NATIVE_DISPLAY_STACK && { [[ "$SOURCE_LCD_CONFIG_SEAMLESS_BRT" !=
                 "SEAMLESS_LUX: $SOURCE_LCD_CONFIG_SEAMLESS_LUX" \
                 "SEAMLESS_LUX: $TARGET_LCD_CONFIG_SEAMLESS_LUX"
         fi
-        if [[ "$SOURCE_LCD_CONFIG_SEAMLESS_BRT" != "$TARGET_LCD_CONFIG_SEAMLESS_BRT" ]]; then
-            SMALI_PATCH "system" "system/framework/framework.jar" \
-                "smali_classes6/com/samsung/android/hardware/display/RefreshRateConfig.smali" "replace" \
-                "getMainInstance()Lcom/samsung/android/hardware/display/RefreshRateConfig;" \
-                "$SOURCE_LCD_CONFIG_SEAMLESS_BRT" \
-                "$TARGET_LCD_CONFIG_SEAMLESS_BRT"
-        fi
-        if [[ "$SOURCE_LCD_CONFIG_SEAMLESS_LUX" != "$TARGET_LCD_CONFIG_SEAMLESS_LUX" ]]; then
-            SMALI_PATCH "system" "system/framework/framework.jar" \
-                "smali_classes6/com/samsung/android/hardware/display/RefreshRateConfig.smali" "replace" \
-                "getMainInstance()Lcom/samsung/android/hardware/display/RefreshRateConfig;" \
-                "$SOURCE_LCD_CONFIG_SEAMLESS_LUX" \
-                "$TARGET_LCD_CONFIG_SEAMLESS_LUX"
+        if [[ "$SOURCE_LCD_CONFIG_SEAMLESS_BRT" != "$TARGET_LCD_CONFIG_SEAMLESS_BRT" ]] || \
+                [[ "$SOURCE_LCD_CONFIG_SEAMLESS_LUX" != "$TARGET_LCD_CONFIG_SEAMLESS_LUX" ]]; then
+            python3 - "$REFRESH_RATE_CONFIG" \
+                "$TARGET_LCD_CONFIG_SEAMLESS_BRT" \
+                "$TARGET_LCD_CONFIG_SEAMLESS_LUX" \
+                "$TARGET_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE_NS" << 'PYEOF'
+import re, sys
+
+p, target_brt, target_lux, target_ns = sys.argv[1:5]
+txt = open(p, "r", encoding="utf-8").read()
+
+m = re.search(
+    r'(\.method public static (?:blacklist )?getMainInstance\(\)Lcom/samsung/android/hardware/display/RefreshRateConfig;\n)(.*?)(^\.end method)',
+    txt,
+    flags=re.M | re.S,
+)
+assert m, f"getMainInstance() not found in {p}"
+hdr, body, end = m.groups()
+
+loc_m = re.search(r'^    \.locals (\d+)$', body, flags=re.M)
+assert loc_m, f".locals not found in getMainInstance() in {p}"
+num_locals = int(loc_m.group(1))
+
+init_m = re.search(
+    r'invoke-direct \{([vp]\d+), ([vp]\d+), ([vp]\d+), ([vp]\d+), ([vp]\d+)\}, '
+    r'Lcom/samsung/android/hardware/display/RefreshRateConfig\$BrightnessThreshold;-><init>\('
+    r'Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;\)V',
+    body,
+)
+assert init_m, f"BrightnessThreshold.<init> not found in getMainInstance():\n{body}"
+_, r_brt, r_lux, _, _ = init_m.groups()
+
+def find_last_const(text_before, reg):
+    hits = list(re.finditer(rf'^(    const-string(?:/jumbo)? {re.escape(reg)}, ")([^"]*)(")$', text_before, flags=re.M))
+    assert hits, f"const-string for {reg} not found before BrightnessThreshold.<init>:\n{text_before}"
+    return hits[-1]
+
+before_init = body[:init_m.start()]
+c_brt = find_last_const(before_init, r_brt)
+c_lux = find_last_const(before_init, r_lux)
+print(f"RefreshRateConfig getMainInstance(): source brt={c_brt.group(2)!r} ({r_brt}), lux={c_lux.group(2)!r} ({r_lux}), locals={num_locals}")
+
+if r_brt == r_lux:
+    # Shared register (e.g. const-string v3, "" passed as both brt and lux).
+    # Allocate a fresh register so brt and lux can hold distinct values.
+    new_reg = f"v{num_locals}"
+    new_locals = num_locals + 1
+    body = (
+        body[:loc_m.start()]
+        + f"    .locals {new_locals}"
+        + body[loc_m.end():]
+    )
+    # Re-locate after .locals edit
+    init_m = re.search(
+        r'invoke-direct \{([vp]\d+), ([vp]\d+), ([vp]\d+), ([vp]\d+), ([vp]\d+)\}, '
+        r'Lcom/samsung/android/hardware/display/RefreshRateConfig\$BrightnessThreshold;-><init>\('
+        r'Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;\)V',
+        body,
+    )
+    assert init_m
+    r_obj, _, _, r_p1, r_p2 = init_m.groups()
+    new_init = (
+        f"const-string {r_brt}, \"{target_brt}\"\n\n"
+        f"    const-string {new_reg}, \"{target_lux}\"\n\n"
+        f"    invoke-direct {{{r_obj}, {r_brt}, {new_reg}, {r_p1}, {r_p2}}}, "
+        f"Lcom/samsung/android/hardware/display/RefreshRateConfig$BrightnessThreshold;-><init>("
+        f"Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"
+    )
+    body = body[:init_m.start()] + new_init + body[init_m.end():]
+    print(f"Patched shared {r_brt} -> {r_brt}={target_brt!r}, {new_reg}={target_lux!r} (locals {num_locals}->{new_locals})")
+else:
+    # Replace from later span to earlier span to keep offsets valid.
+    repls = sorted([
+        (c_brt.start(2), c_brt.end(2), target_brt),
+        (c_lux.start(2), c_lux.end(2), target_lux),
+    ], reverse=True)
+    for s, e, val in repls:
+        body = body[:s] + val + body[e:]
+    print(f"Patched {r_brt}={target_brt!r}, {r_lux}={target_lux!r}")
+
+# Also patch HFR_SUPPORTED_REFRESH_RATE_NS if the source has an empty string
+# while target specifies a concrete value (common on S24/One UI 8.5 bases).
+if target_ns and target_ns != "none":
+    create_m = re.search(
+        r'invoke-static \{([vp]\d+), ([vp]\d+), ([vp]\d+), ([vp]\d+)\}, '
+        r'Lcom/samsung/android/hardware/display/RefreshRateConfig;->createRefreshRateConfig\('
+        r'Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;'
+        r'Lcom/samsung/android/hardware/display/RefreshRateConfig\$BrightnessThreshold;\)Lcom/samsung/android/hardware/display/RefreshRateConfig;',
+        body,
+    )
+    assert create_m, f"createRefreshRateConfig not found in getMainInstance():\n{body}"
+    r_mode, r_rates, r_ns, r_bt = create_m.groups()
+    before_create = body[:create_m.start()]
+    ns_hits = list(re.finditer(rf'^(    const-string(?:/jumbo)? {re.escape(r_ns)}, ")([^"]*)(")$', before_create, flags=re.M))
+    if ns_hits:
+        ns_hit = ns_hits[-1]
+        ns_val = ns_hit.group(2)
+        print(f"RefreshRateConfig getMainInstance(): source hfr_ns={ns_val!r} ({r_ns})")
+        if ns_val != target_ns:
+            # If the const-string lives before BrightnessThreshold.<init> (reused
+            # register), insert a fresh const-string right before createRefreshRateConfig
+            # instead of clobbering brt/lux.
+            bt_pos = body.find("BrightnessThreshold;-><init>")
+            if bt_pos != -1 and ns_hit.start() < bt_pos:
+                body = (
+                    body[:create_m.start()]
+                    + f"const-string {r_ns}, \"{target_ns}\"\n\n    "
+                    + body[create_m.start():]
+                )
+                print(f"Inserted fresh hfr_ns {r_ns}={target_ns!r} before createRefreshRateConfig")
+            else:
+                s, e = ns_hit.span(2)
+                body = body[:s] + target_ns + body[e:]
+                print(f"Patched hfr_ns {r_ns}: {ns_val!r} -> {target_ns!r}")
+    else:
+        print(f"RefreshRateConfig getMainInstance(): no local const-string for hfr_ns {r_ns}; leaving as-is")
+
+open(p, "w", encoding="utf-8").write(txt[:m.start()] + hdr + body + end + txt[m.end():])
+PYEOF
         fi
     else
         # TODO handle these conditions
@@ -728,11 +834,14 @@ if ! $PRESERVE_NATIVE_DISPLAY_STACK && [[ "$SOURCE_LCD_CONFIG_HFR_MODE" != "$TAR
         "<clinit>()V" \
         "$SOURCE_LCD_CONFIG_HFR_MODE" \
         "$TARGET_LCD_CONFIG_HFR_MODE"
-    SMALI_PATCH "system" "system/framework/framework.jar" \
-        "smali_classes6/com/samsung/android/hardware/display/RefreshRateConfig.smali" "replace" \
-        "dump(Ljava/io/PrintWriter;Ljava/lang/String;Z)V" \
-        "HFR_MODE: $SOURCE_LCD_CONFIG_HFR_MODE" \
-        "HFR_MODE: $TARGET_LCD_CONFIG_HFR_MODE"
+    REFRESH_RATE_CONFIG="$APKTOOL_DIR/system/framework/framework.jar/smali_classes6/com/samsung/android/hardware/display/RefreshRateConfig.smali"
+    if grep -Fq "HFR_MODE: $SOURCE_LCD_CONFIG_HFR_MODE" "$REFRESH_RATE_CONFIG"; then
+        SMALI_PATCH "system" "system/framework/framework.jar" \
+            "smali_classes6/com/samsung/android/hardware/display/RefreshRateConfig.smali" "replace" \
+            "dump(Ljava/io/PrintWriter;Ljava/lang/String;Z)V" \
+            "HFR_MODE: $SOURCE_LCD_CONFIG_HFR_MODE" \
+            "HFR_MODE: $TARGET_LCD_CONFIG_HFR_MODE"
+    fi
     SMALI_PATCH "system" "system/framework/framework.jar" \
         "smali_classes6/com/samsung/android/hardware/display/RefreshRateConfig.smali" "replace" \
         "getMainInstance()Lcom/samsung/android/hardware/display/RefreshRateConfig;" \
@@ -816,11 +925,21 @@ if ! $PRESERVE_NATIVE_DISPLAY_STACK && [[ "$SOURCE_LCD_CONFIG_HFR_SUPPORTED_REFR
             "getHighRefreshRateSupportedValues(I)[Ljava/lang/String;" \
             "$SOURCE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE" \
             "${TARGET_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE//none/}"
+        DECODE_APK "system_ext" "priv-app/SystemUI/SystemUI.apk"
+        # shellcheck disable=SC2016
+        SYSUI_HFR_LAMBDA="$(find "$APKTOOL_DIR/system_ext/priv-app/SystemUI/SystemUI.apk" \
+            -type f -path '*/com/android/systemui/keyguard/KeyguardViewMediatorHelperImpl$$ExternalSyntheticLambda*.smali' \
+            -exec grep -lF "\"$SOURCE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE\"" {} + | \
+            sed "s|^$APKTOOL_DIR/system_ext/priv-app/SystemUI/SystemUI.apk/||")"
+        if [[ -z "$SYSUI_HFR_LAMBDA" || "$SYSUI_HFR_LAMBDA" == *$'\n'* ]]; then
+            ABORT "Expected one KeyguardViewMediatorHelperImpl lambda containing $SOURCE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE, got: $SYSUI_HFR_LAMBDA"
+        fi
         SMALI_PATCH "system_ext" "priv-app/SystemUI/SystemUI.apk" \
-            "smali_classes2/com/android/systemui/keyguard/KeyguardViewMediatorHelperImpl\$\$ExternalSyntheticLambda0.smali" "replace" \
+            "$SYSUI_HFR_LAMBDA" "replace" \
             "invoke()Ljava/lang/Object;" \
             "$SOURCE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE" \
             "${TARGET_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE//none/}"
+        unset SYSUI_HFR_LAMBDA
     else
         # TODO handle this condition
         LOG_MISSING_PATCHES "SOURCE_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE" "TARGET_LCD_CONFIG_HFR_SUPPORTED_REFRESH_RATE"
