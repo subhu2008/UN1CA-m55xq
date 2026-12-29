@@ -27,42 +27,49 @@ BUILD()
 
     LOG "- Building ${INPUT_FILE//$WORK_DIR/}"
 
-    # Samsung One UI 8.5 framework.jar leaves classes.dex right at the 65535
+    # Samsung One UI 8.5 framework.jar leaves multiple dexes right at the 65535
     # 16-bit DEX index ceiling (method_ids / field_ids / type_ids / non-jumbo
-    # string_ids); UN1CA's hooks can push smali/ just over (e.g. 65537).
-    # Spill high-level android/* subpackages into a new smali_classes<N>/ dex
-    # (same BootClassLoader) proactively and retry if apktool still hits ushort overflow.
+    # string_ids); UN1CA's hooks push smali/ and smali_classes6/ just over.
+    # Proactively spill safe high-level subpackages into a new smali_classes<N>/
+    # dex (same BootClassLoader) and parse the exact failing folder on retry if
+    # apktool still reports "Could not smali folder: <dir>" with ushort overflow.
     local REBALANCE_LOG=""
+    local TARGET_FOLDER=""
     local ATTEMPT=0
     local MAX_ATTEMPTS=1
     if [[ "$FILE" == "system/framework/framework.jar" ]] && [ -d "$OUTPUT_PATH/smali" ]; then
-        MAX_ATTEMPTS=8
+        MAX_ATTEMPTS=16
         REBALANCE_LOG="$(mktemp)"
     fi
 
     while true; do
         if [[ "$FILE" == "system/framework/framework.jar" ]] && [ -d "$OUTPUT_PATH/smali" ]; then
-            python3 - "$OUTPUT_PATH" "$ATTEMPT" << 'PYEOF' || exit 1
+            python3 - "$OUTPUT_PATH" "$ATTEMPT" "$TARGET_FOLDER" << 'PYEOF' || exit 1
 import os, re, shutil, sys
 
 root = sys.argv[1]
-force_spill = int(sys.argv[2]) > 0
-smali_dir = os.path.join(root, "smali")
-TARGET_LIMIT = 64500
-PREFERRED_SUBPKGS = [
+attempt = int(sys.argv[2])
+target_folder = sys.argv[3] or "smali"
+force_spill = attempt > 0
+
+# Known safe high-level packages to spill out of smali/ (classes.dex).
+# Run 52567168049 confirmed moving these 7 packages cleared smali/ overflow.
+PROACTIVE_SMALI_SPILLS = [
+    "android/bluetooth",
+    "android/companion",
+    "android/accessibilityservice",
+    "android/accounts",
+    "android/animation",
+    "android/gesture",
+    "android/adservices",
+]
+FALLBACK_SMALI_SPILLS = [
     "android/printservice",
     "android/print",
-    "android/gesture",
-    "android/companion",
-    "android/adservices",
     "android/speech",
     "android/transition",
     "android/webkit",
     "android/telecom",
-    "android/accounts",
-    "android/accessibilityservice",
-    "android/animation",
-    "android/bluetooth",
     "android/camera",
     "android/media",
     "android/nfc",
@@ -71,113 +78,137 @@ PREFERRED_SUBPKGS = [
 
 CLS_RE = re.compile(r'^\.class\s+.*?\s+(L[^;]+;)', re.M)
 MDEF_RE = re.compile(r'^\.method\s+.*?\s+([^\s(]+\([^)]*\)\S+)', re.M)
-MINV_RE = re.compile(r'invoke-[a-z/]+\s+\{[^}]*\},\s+(L[^;]+;->[^\s(]+\([^)]*\)\S+)')
+MINV_RE = re.compile(r'invoke-[a-z/]+\s+\{[^}]*\},\s+(\[?[L\[][^;]*;|\[[ZBCSIJFD])->([^\s(]+\([^)]*\)\S+)')
 FDEF_RE = re.compile(r'^\.field\s+.*?\s+([^\s:=]+:\S+)', re.M)
 FREF_RE = re.compile(r'[is](?:get|put)(?:-[a-z]+)?\s+[^,]+,\s+(?:[^,]+,\s+)?(L[^;]+;->[^\s:]+:\S+)')
-TYPE_RE = re.compile(r'\b(L[A-Za-z0-9_/$]+;)')
-STR_RE = re.compile(r'const-string(?:/jumbo)?\s+[vp]\d+,\s+"((?:\\.|[^"\\])*)"')
 
 def file_counts(path):
     txt = open(path, "r", encoding="utf-8", errors="ignore").read()
-    mids, fids, tids, sids = set(), set(), set(), set()
+    mids, fids = set(), set()
     cm = CLS_RE.search(txt)
     if cm:
         cls = cm.group(1)
-        tids.add(cls)
         for m in MDEF_RE.finditer(txt):
             mids.add(f"{cls}->{m.group(1)}")
         for m in FDEF_RE.finditer(txt):
             fids.add(f"{cls}->{m.group(1)}")
     for m in MINV_RE.finditer(txt):
-        mids.add(m.group(1))
+        mids.add(f"{m.group(1)}->{m.group(2)}")
     for m in FREF_RE.finditer(txt):
         fids.add(m.group(1))
-    for m in TYPE_RE.finditer(txt):
-        tids.add(m.group(1))
-    for m in STR_RE.finditer(txt):
-        sids.add(m.group(1))
-    return mids, fids, tids, sids
+    return mids, fids
 
-def scan_dir(base):
-    per_file = {}
-    all_m, all_f, all_t, all_s = set(), set(), set(), set()
+def dir_counts(base):
+    mids, fids, count = set(), set(), 0
     for cur, _, files in os.walk(base):
         for fn in files:
             if fn.endswith(".smali"):
-                fp = os.path.join(cur, fn)
-                c = file_counts(fp)
-                per_file[fp] = c
-                all_m.update(c[0])
-                all_f.update(c[1])
-                all_t.update(c[2])
-                all_s.update(c[3])
-    return per_file, all_m, all_f, all_t, all_s
+                count += 1
+                m, f = file_counts(os.path.join(cur, fn))
+                mids.update(m)
+                fids.update(f)
+    return len(mids), len(fids), count
 
-def totals(per_file):
-    am, af, at, as_ = set(), set(), set(), set()
-    for m, f, t, s in per_file.values():
-        am.update(m)
-        af.update(f)
-        at.update(t)
-        as_.update(s)
-    return len(am), len(af), len(at), len(as_)
+def get_dest_dex():
+    max_idx = 1
+    for entry in os.listdir(root):
+        m = re.match(r'^smali_classes(\d+)$', entry)
+        if m and os.path.isdir(os.path.join(root, entry)):
+            max_idx = max(max_idx, int(m.group(1)))
+    # Reuse the spill dex (smali_classes7+) while it has plenty of headroom.
+    if max_idx >= 7:
+        dest = os.path.join(root, f"smali_classes{max_idx}")
+        dm, df, _ = dir_counts(dest)
+        if max(dm, df) < 45000:
+            return dest
+    dest = os.path.join(root, f"smali_classes{max_idx + 1}")
+    os.makedirs(dest, exist_ok=True)
+    return dest
 
-per_file, all_m, all_f, all_t, all_s = scan_dir(smali_dir)
-bm, bf, bt, bs = len(all_m), len(all_f), len(all_t), len(all_s)
-print(f"framework.jar smali/ counts (attempt {sys.argv[2]}): method_ids={bm} field_ids={bf} type_ids={bt} string_ids={bs}", flush=True)
+def move_subpkg(src_base, rel_sub, dest_dex):
+    src_sub = os.path.join(src_base, rel_sub)
+    if not os.path.isdir(src_sub):
+        return False
+    dst_sub = os.path.join(dest_dex, rel_sub)
+    os.makedirs(os.path.dirname(dst_sub), exist_ok=True)
+    if os.path.exists(dst_sub):
+        for cur, _, files in os.walk(src_sub):
+            for fn in files:
+                sp = os.path.join(cur, fn)
+                rp = os.path.relpath(sp, src_sub)
+                dp = os.path.join(dst_sub, rp)
+                os.makedirs(os.path.dirname(dp), exist_ok=True)
+                shutil.move(sp, dp)
+        shutil.rmtree(src_sub)
+    else:
+        shutil.move(src_sub, dst_sub)
+    print(f"Moved {os.path.basename(src_base)}/{rel_sub} -> {os.path.basename(dest_dex)}/{rel_sub}", flush=True)
+    return True
 
-need_spill = force_spill or max(bm, bf, bt) > TARGET_LIMIT
-if not need_spill:
+def pick_fallback_subpkg(src_base):
+    # Prefer io/mesalabs/unica first (UN1CA's own hook classes), then pick a
+    # medium-sized leaf package (20..600 files) under com/samsung or com/android.
+    candidates = []
+    if os.path.isdir(os.path.join(src_base, "io/mesalabs/unica")):
+        return "io/mesalabs/unica"
+    for prefix in ("com/samsung/android", "com/android", "android"):
+        pdir = os.path.join(src_base, prefix)
+        if not os.path.isdir(pdir):
+            continue
+        for name in sorted(os.listdir(pdir)):
+            full = os.path.join(pdir, name)
+            if not os.path.isdir(full):
+                continue
+            rel = f"{prefix}/{name}"
+            if rel in ("android/app", "android/content", "android/os", "android/util", "android/view", "android/widget", "android/graphics", "com/android/internal"):
+                continue
+            nfiles = sum(1 for _, _, fs in os.walk(full) for f in fs if f.endswith(".smali"))
+            if 10 <= nfiles <= 600:
+                candidates.append((nfiles, rel))
+    if not candidates:
+        return None
+    # Pick a solid mid-sized package (largest under 600) so one spill clears overflow.
+    candidates.sort(reverse=True)
+    return candidates[0][1]
+
+dest_dex = get_dest_dex()
+moved = 0
+
+if not force_spill:
+    # Attempt 0: proactively spill the known smali/ set + io/mesalabs/unica from smali_classes6.
+    smali_dir = os.path.join(root, "smali")
+    for sub in PROACTIVE_SMALI_SPILLS:
+        if move_subpkg(smali_dir, sub, dest_dex):
+            moved += 1
+    c6_dir = os.path.join(root, "smali_classes6")
+    if os.path.isdir(c6_dir):
+        if move_subpkg(c6_dir, "io/mesalabs/unica", dest_dex):
+            moved += 1
+    sm, sf, sc = dir_counts(smali_dir)
+    dm, df, dc = dir_counts(dest_dex)
+    print(f"Proactive rebalance (moved={moved}): smali/ m={sm} f={sf} ({sc} files); {os.path.basename(dest_dex)}/ m={dm} f={df} ({dc} files)", flush=True)
     sys.exit(0)
 
-max_idx = 1
-for entry in os.listdir(root):
-    m = re.match(r'^smali_classes(\d+)$', entry)
-    if m and os.path.isdir(os.path.join(root, entry)):
-        max_idx = max(max_idx, int(m.group(1)))
-# Reuse smali_classes<max_idx> if we created it on a prior retry attempt and it still has room.
-dest_idx = max_idx + 1
-if force_spill and max_idx >= 7:
-    dest_idx = max_idx
-dest_dex = os.path.join(root, f"smali_classes{dest_idx}")
-os.makedirs(dest_dex, exist_ok=True)
-_, dm, df, dt, ds = scan_dir(dest_dex)
+# Retry spill targeting the exact folder apktool reported.
+src_base = os.path.join(root, target_folder)
+if not os.path.isdir(src_base):
+    raise RuntimeError(f"Overflow target folder not found: {target_folder}")
 
-moved = 0
-for sub in PREFERRED_SUBPKGS:
-    cm, cf, ct, cs = totals(per_file)
-    if not (force_spill and moved == 0) and max(cm, cf, ct) <= TARGET_LIMIT:
-        break
-    src_sub = os.path.join(smali_dir, sub)
-    if not os.path.isdir(src_sub):
-        continue
-    sub_files = [fp for fp in per_file if fp.startswith(src_sub + os.sep)]
-    if not sub_files:
-        continue
-    sm, sf, st, ss = set(), set(), set(), set()
-    for fp in sub_files:
-        m, f, t, s = per_file[fp]
-        sm.update(m); sf.update(f); st.update(t); ss.update(s)
-    # Keep destination dex safely below 65535 on every table too.
-    if max(len(dm | sm), len(df | sf), len(dt | st)) > 55000:
-        dest_idx += 1
-        dest_dex = os.path.join(root, f"smali_classes{dest_idx}")
-        os.makedirs(dest_dex, exist_ok=True)
-        dm, df, dt, ds = set(), set(), set(), set()
-    dst_sub = os.path.join(dest_dex, sub)
-    os.makedirs(os.path.dirname(dst_sub), exist_ok=True)
-    shutil.move(src_sub, dst_sub)
-    for fp in sub_files:
-        del per_file[fp]
-    dm.update(sm); df.update(sf); dt.update(st); ds.update(ss)
-    moved += 1
-    nm, nf, nt, ns = totals(per_file)
-    print(f"Moved {sub} ({len(sub_files)} files) -> {os.path.basename(dest_dex)}/; smali/: m={nm} f={nf} t={nt} s={ns}", flush=True)
-    if force_spill and max(nm, nf, nt) <= TARGET_LIMIT:
-        break
-
+if target_folder == "smali":
+    for sub in PROACTIVE_SMALI_SPILLS + FALLBACK_SMALI_SPILLS:
+        if move_subpkg(src_base, sub, dest_dex):
+            moved += 1
+            break
 if moved == 0:
-    raise RuntimeError("No remaining PREFERRED_SUBPKGS left in framework.jar/smali/ to spill!")
+    sub = pick_fallback_subpkg(src_base)
+    if not sub:
+        raise RuntimeError(f"No remaining subpackages to spill from {target_folder}")
+    move_subpkg(src_base, sub, dest_dex)
+    moved += 1
+
+sm, sf, sc = dir_counts(src_base)
+dm, df, dc = dir_counts(dest_dex)
+print(f"Retry rebalance ({target_folder}): m={sm} f={sf} ({sc} files); {os.path.basename(dest_dex)}/ m={dm} f={df} ({dc} files)", flush=True)
 PYEOF
         fi
 
@@ -194,7 +225,9 @@ PYEOF
             cat "$REBALANCE_LOG" >&2
             ATTEMPT=$((ATTEMPT + 1))
             if [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ] && grep -q "Unsigned short value out of range" "$REBALANCE_LOG"; then
-                LOGW "apktool hit 16-bit DEX index overflow on framework.jar; spilling another subpackage (attempt $ATTEMPT/$MAX_ATTEMPTS)"
+                TARGET_FOLDER="$(sed -n 's/.*Could not smali folder: \(smali[^ ]*\).*/\1/p' "$REBALANCE_LOG" | tail -n 1)"
+                [ -n "$TARGET_FOLDER" ] || TARGET_FOLDER="smali"
+                LOGW "apktool hit 16-bit DEX index overflow on framework.jar ($TARGET_FOLDER); spilling another subpackage (attempt $ATTEMPT/$MAX_ATTEMPTS)"
                 rm -rf "$OUTPUT_PATH/build" "$OUTPUT_PATH/dist"
                 continue
             fi
