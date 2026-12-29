@@ -146,6 +146,9 @@ if [ "$SOURCE_PLATFORM_SDK_VERSION" -ge "36" ]; then
         { print }
     ' "$DISCLAIMER_ACTIVITY" > "$DISCLAIMER_ACTIVITY.tmp"
     EVAL "mv \"$DISCLAIMER_ACTIVITY.tmp\" \"$DISCLAIMER_ACTIVITY\""
+else
+    APPLY_PATCH "system" "system/priv-app/SecSetupWizard_Global/SecSetupWizard_Global.apk" \
+        "$MODPATH/legacy/SecSetupWizard_Global.apk/0001-Add-custom-disclaimer-page.patch"
 fi
 
 unset PATCH_INST CONTENT SETUPWIZARD_APK SETUPWIZARD_PUBLIC LAST_DRAWABLE_ID LAST_STRING_ID \
