@@ -27,15 +27,26 @@ BUILD()
 
     LOG "- Building ${INPUT_FILE//$WORK_DIR/}"
 
-    # Samsung One UI 8.5 framework.jar leaves classes.dex near the 65535 DEX
-    # method_ids ceiling; UN1CA's hooks can push smali/ just over (e.g. 65537).
-    # Automatically spill high-level android/* subpackages into a new
-    # smali_classes<N>/ dex (same BootClassLoader) when smali/ exceeds 64500.
+    # Samsung One UI 8.5 framework.jar leaves classes.dex right at the 65535
+    # 16-bit DEX index ceiling (method_ids / field_ids / type_ids / non-jumbo
+    # string_ids); UN1CA's hooks can push smali/ just over (e.g. 65537).
+    # Spill high-level android/* subpackages into a new smali_classes<N>/ dex
+    # (same BootClassLoader) proactively and retry if apktool still hits ushort overflow.
+    local REBALANCE_LOG=""
+    local ATTEMPT=0
+    local MAX_ATTEMPTS=1
     if [[ "$FILE" == "system/framework/framework.jar" ]] && [ -d "$OUTPUT_PATH/smali" ]; then
-        python3 - "$OUTPUT_PATH" << 'PYEOF'
+        MAX_ATTEMPTS=8
+        REBALANCE_LOG="$(mktemp)"
+    fi
+
+    while true; do
+        if [[ "$FILE" == "system/framework/framework.jar" ]] && [ -d "$OUTPUT_PATH/smali" ]; then
+            python3 - "$OUTPUT_PATH" "$ATTEMPT" << 'PYEOF' || exit 1
 import os, re, shutil, sys
 
 root = sys.argv[1]
+force_spill = int(sys.argv[2]) > 0
 smali_dir = os.path.join(root, "smali")
 TARGET_LIMIT = 64500
 PREFERRED_SUBPKGS = [
@@ -50,55 +61,92 @@ PREFERRED_SUBPKGS = [
     "android/telecom",
     "android/accounts",
     "android/accessibilityservice",
+    "android/animation",
+    "android/bluetooth",
+    "android/camera",
+    "android/media",
+    "android/nfc",
+    "android/hardware",
 ]
 
 CLS_RE = re.compile(r'^\.class\s+.*?\s+(L[^;]+;)', re.M)
-DEF_RE = re.compile(r'^\.method\s+.*?\s+([^\s(]+\([^)]*\)\S+)', re.M)
-INV_RE = re.compile(r'invoke-[a-z/]+\s+\{[^}]*\},\s+(L[^;]+;->[^\s(]+\([^)]*\)\S+)')
+MDEF_RE = re.compile(r'^\.method\s+.*?\s+([^\s(]+\([^)]*\)\S+)', re.M)
+MINV_RE = re.compile(r'invoke-[a-z/]+\s+\{[^}]*\},\s+(L[^;]+;->[^\s(]+\([^)]*\)\S+)')
+FDEF_RE = re.compile(r'^\.field\s+.*?\s+([^\s:=]+:\S+)', re.M)
+FREF_RE = re.compile(r'[is](?:get|put)(?:-[a-z]+)?\s+[^,]+,\s+(?:[^,]+,\s+)?(L[^;]+;->[^\s:]+:\S+)')
+TYPE_RE = re.compile(r'\b(L[A-Za-z0-9_/$]+;)')
+STR_RE = re.compile(r'const-string(?:/jumbo)?\s+[vp]\d+,\s+"((?:\\.|[^"\\])*)"')
 
-def file_method_ids(path):
+def file_counts(path):
     txt = open(path, "r", encoding="utf-8", errors="ignore").read()
-    ids = set()
+    mids, fids, tids, sids = set(), set(), set(), set()
     cm = CLS_RE.search(txt)
     if cm:
         cls = cm.group(1)
-        for m in DEF_RE.finditer(txt):
-            ids.add(f"{cls}->{m.group(1)}")
-    for m in INV_RE.finditer(txt):
-        ids.add(m.group(1))
-    return ids
+        tids.add(cls)
+        for m in MDEF_RE.finditer(txt):
+            mids.add(f"{cls}->{m.group(1)}")
+        for m in FDEF_RE.finditer(txt):
+            fids.add(f"{cls}->{m.group(1)}")
+    for m in MINV_RE.finditer(txt):
+        mids.add(m.group(1))
+    for m in FREF_RE.finditer(txt):
+        fids.add(m.group(1))
+    for m in TYPE_RE.finditer(txt):
+        tids.add(m.group(1))
+    for m in STR_RE.finditer(txt):
+        sids.add(m.group(1))
+    return mids, fids, tids, sids
 
 def scan_dir(base):
     per_file = {}
-    all_ids = set()
+    all_m, all_f, all_t, all_s = set(), set(), set(), set()
     for cur, _, files in os.walk(base):
         for fn in files:
             if fn.endswith(".smali"):
                 fp = os.path.join(cur, fn)
-                ids = file_method_ids(fp)
-                per_file[fp] = ids
-                all_ids.update(ids)
-    return per_file, all_ids
+                c = file_counts(fp)
+                per_file[fp] = c
+                all_m.update(c[0])
+                all_f.update(c[1])
+                all_t.update(c[2])
+                all_s.update(c[3])
+    return per_file, all_m, all_f, all_t, all_s
 
-per_file, all_ids = scan_dir(smali_dir)
-before = len(all_ids)
-print(f"framework.jar smali/ method_ids: {before}")
-if before <= TARGET_LIMIT:
+def totals(per_file):
+    am, af, at, as_ = set(), set(), set(), set()
+    for m, f, t, s in per_file.values():
+        am.update(m)
+        af.update(f)
+        at.update(t)
+        as_.update(s)
+    return len(am), len(af), len(at), len(as_)
+
+per_file, all_m, all_f, all_t, all_s = scan_dir(smali_dir)
+bm, bf, bt, bs = len(all_m), len(all_f), len(all_t), len(all_s)
+print(f"framework.jar smali/ counts (attempt {sys.argv[2]}): method_ids={bm} field_ids={bf} type_ids={bt} string_ids={bs}", flush=True)
+
+need_spill = force_spill or max(bm, bf, bt) > TARGET_LIMIT
+if not need_spill:
     sys.exit(0)
 
-# Pick next free smali_classes<N> index.
 max_idx = 1
 for entry in os.listdir(root):
     m = re.match(r'^smali_classes(\d+)$', entry)
     if m and os.path.isdir(os.path.join(root, entry)):
         max_idx = max(max_idx, int(m.group(1)))
-dest_dex = os.path.join(root, f"smali_classes{max_idx + 1}")
+# Reuse smali_classes<max_idx> if we created it on a prior retry attempt and it still has room.
+dest_idx = max_idx + 1
+if force_spill and max_idx >= 7:
+    dest_idx = max_idx
+dest_dex = os.path.join(root, f"smali_classes{dest_idx}")
 os.makedirs(dest_dex, exist_ok=True)
-dest_ids = set()
+_, dm, df, dt, ds = scan_dir(dest_dex)
 
-moved_pkgs = []
+moved = 0
 for sub in PREFERRED_SUBPKGS:
-    if len(all_ids) <= TARGET_LIMIT:
+    cm, cf, ct, cs = totals(per_file)
+    if not (force_spill and moved == 0) and max(cm, cf, ct) <= TARGET_LIMIT:
         break
     src_sub = os.path.join(smali_dir, sub)
     if not os.path.isdir(src_sub):
@@ -106,38 +154,57 @@ for sub in PREFERRED_SUBPKGS:
     sub_files = [fp for fp in per_file if fp.startswith(src_sub + os.sep)]
     if not sub_files:
         continue
-    sub_ids = set()
+    sm, sf, st, ss = set(), set(), set(), set()
     for fp in sub_files:
-        sub_ids.update(per_file[fp])
-    if len(dest_ids | sub_ids) > 60000:
-        continue
+        m, f, t, s = per_file[fp]
+        sm.update(m); sf.update(f); st.update(t); ss.update(s)
+    # Keep destination dex safely below 65535 on every table too.
+    if max(len(dm | sm), len(df | sf), len(dt | st)) > 55000:
+        dest_idx += 1
+        dest_dex = os.path.join(root, f"smali_classes{dest_idx}")
+        os.makedirs(dest_dex, exist_ok=True)
+        dm, df, dt, ds = set(), set(), set(), set()
     dst_sub = os.path.join(dest_dex, sub)
     os.makedirs(os.path.dirname(dst_sub), exist_ok=True)
     shutil.move(src_sub, dst_sub)
-    moved_pkgs.append(f"{sub} ({len(sub_files)} files)")
     for fp in sub_files:
         del per_file[fp]
-    dest_ids.update(sub_ids)
-    # Recompute remaining smali/ method_ids cleanly.
-    all_ids = set()
-    for ids in per_file.values():
-        all_ids.update(ids)
-    print(f"Moved {sub} -> {os.path.basename(dest_dex)}/; smali/ now has {len(all_ids)} method_ids")
+    dm.update(sm); df.update(sf); dt.update(st); ds.update(ss)
+    moved += 1
+    nm, nf, nt, ns = totals(per_file)
+    print(f"Moved {sub} ({len(sub_files)} files) -> {os.path.basename(dest_dex)}/; smali/: m={nm} f={nf} t={nt} s={ns}", flush=True)
+    if force_spill and max(nm, nf, nt) <= TARGET_LIMIT:
+        break
 
-if len(all_ids) > 65500:
-    raise RuntimeError(
-        f"framework.jar smali/ still has {len(all_ids)} method_ids after moving {moved_pkgs}"
-    )
-print(f"Rebalanced framework.jar: smali/ {before} -> {len(all_ids)} method_ids ({os.path.basename(dest_dex)}/ has {len(dest_ids)})")
+if moved == 0:
+    raise RuntimeError("No remaining PREFERRED_SUBPKGS left in framework.jar/smali/ to spill!")
 PYEOF
-    fi
+        fi
 
-    # Copy original META-INF
-    mkdir -p "$OUTPUT_PATH/build/apk"
-    cp -a "$OUTPUT_PATH/original/META-INF" "$OUTPUT_PATH/build/apk/META-INF"
+        # Copy original META-INF
+        mkdir -p "$OUTPUT_PATH/build/apk"
+        cp -a "$OUTPUT_PATH/original/META-INF" "$OUTPUT_PATH/build/apk/META-INF"
 
-    # Build APK with --shorten-resource-paths (https://developer.android.com/tools/aapt2#optimize_options)
-    EVAL "apktool -JXmx${HEAP_SIZE}m b -j \"$THREAD_COUNT\" -p \"$FRAMEWORK_DIR\" -srp \"$OUTPUT_PATH\"" || exit 1
+        # Build APK with --shorten-resource-paths (https://developer.android.com/tools/aapt2#optimize_options)
+        if [ -n "$REBALANCE_LOG" ]; then
+            if EVAL "apktool -JXmx${HEAP_SIZE}m b -j \"$THREAD_COUNT\" -p \"$FRAMEWORK_DIR\" -srp \"$OUTPUT_PATH\"" > "$REBALANCE_LOG" 2>&1; then
+                rm -f "$REBALANCE_LOG"
+                break
+            fi
+            cat "$REBALANCE_LOG" >&2
+            ATTEMPT=$((ATTEMPT + 1))
+            if [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ] && grep -q "Unsigned short value out of range" "$REBALANCE_LOG"; then
+                LOGW "apktool hit 16-bit DEX index overflow on framework.jar; spilling another subpackage (attempt $ATTEMPT/$MAX_ATTEMPTS)"
+                rm -rf "$OUTPUT_PATH/build" "$OUTPUT_PATH/dist"
+                continue
+            fi
+            rm -f "$REBALANCE_LOG"
+            exit 1
+        else
+            EVAL "apktool -JXmx${HEAP_SIZE}m b -j \"$THREAD_COUNT\" -p \"$FRAMEWORK_DIR\" -srp \"$OUTPUT_PATH\"" || exit 1
+            break
+        fi
+    done
 
     local FILE_NAME
     FILE_NAME="$(basename "$INPUT_FILE")"
