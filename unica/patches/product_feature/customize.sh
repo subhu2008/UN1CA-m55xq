@@ -1399,8 +1399,99 @@ fi
 # SEC_PRODUCT_FEATURE_WLAN_SUPPORT_MOBILEAP_5G_BASEDON_COUNTRY
 if ! $SOURCE_WLAN_SUPPORT_MOBILEAP_5G_BASEDON_COUNTRY; then
     if $TARGET_WLAN_SUPPORT_MOBILEAP_5G_BASEDON_COUNTRY; then
-        APPLY_PATCH "system" "system/framework/semwifi-service.jar" \
-            "$MODPATH/wifi/5g_basedon_country/semwifi-service.jar/0001-Enable-MOBILEAP_5G_BASEDON_COUNTRY-support.patch"
+        DECODE_APK "system" "system/framework/semwifi-service.jar"
+        python3 - "$APKTOOL_DIR/system/framework/semwifi-service.jar/smali/com/samsung/android/server/wifi/ap/SemWifiApServiceImpl.smali" << 'PYEOF'
+import re, sys
+
+p = sys.argv[1]
+txt = open(p, "r", encoding="utf-8").read()
+assert ".method public isRegionFor5GCountry()Z" in txt, f"isRegionFor5GCountry()Z missing in {p}"
+
+m = re.search(
+    r'(\.method public supportWifiAp5GBasedOnCountry\(\)Z\n)(.*?)(^\.end method)',
+    txt,
+    flags=re.M | re.S,
+)
+assert m, f"supportWifiAp5GBasedOnCountry()Z not found in {p}"
+hdr, body, end = m.groups()
+
+if "->isRegionFor5GCountry()Z" in body:
+    print("supportWifiAp5GBasedOnCountry()Z already calls isRegionFor5GCountry()Z")
+    sys.exit(0)
+
+# Match: if-eqz vX, :lbl  ...  const-string vY, "na"  ...  goto :lbl (optional)
+na_m = re.search(
+    r'(    if-eqz [vp]\d+, (:cond_\w+)\n(?:\n|    [^\n]+\n){0,4}    const-string(?:/jumbo)? [vp]\d+, "na"\n)',
+    body,
+)
+assert na_m, f"Could not locate null/'na' check in supportWifiAp5GBasedOnCountry():\n{body}"
+fb_label = na_m.group(2)
+
+# Find the exact return register at :fb_label (following optional :goto_N label).
+fb_m = re.search(rf'(^    {re.escape(fb_label)}\n(?:    :goto_\w+\n)?)', body, flags=re.M)
+assert fb_m, f"Fallback label {fb_label} not found in supportWifiAp5GBasedOnCountry():\n{body}"
+
+after_fb = body[fb_m.end():]
+# Handle either direct `return vR` or Binder.restoreCallingIdentity(...) then `return vR`.
+ret_m = re.search(r'^    return ([vp]\d+)$', after_fb, flags=re.M)
+assert ret_m, f"Could not find return instruction after {fb_label}:\n{after_fb}"
+ret_reg = ret_m.group(1)
+
+# If the fallback block is enclosed inside a .catchall handler (One UI 8.5
+# Binder.clearCallingIdentity/restoreCallingIdentity pattern), wrap the added
+# call in a matching try/catchall so identity is always restored on exception.
+catchall_m = re.search(r'\.catchall \{(:try_start_\w+) \.\. (:try_end_\w+)\} (:catchall_\w+)', body)
+catch_label = None
+if catchall_m:
+    ts_m = re.search(rf'^{re.escape("    " + catchall_m.group(1))}$', body, flags=re.M)
+    te_m = re.search(rf'^{re.escape("    " + catchall_m.group(2))}$', body, flags=re.M)
+    if ts_m and te_m and ts_m.start() < fb_m.start() < te_m.start():
+        catch_label = catchall_m.group(3)
+
+# Check if a `goto :goto_X` exists right after the "na".equals() check.
+na_tail = body[na_m.end():na_m.end() + 400]
+goto_m = re.search(r'^(    goto )(:goto_\w+)$', na_tail, flags=re.M)
+
+# Redirect the optional "na" goto FIRST (higher offset), then the null check.
+new_body = body
+if goto_m:
+    abs_start = na_m.end() + goto_m.start(2)
+    abs_end = na_m.end() + goto_m.end(2)
+    new_body = new_body[:abs_start] + ":unica_country_fallback" + new_body[abs_end:]
+new_body = (
+    new_body[:na_m.start()]
+    + na_m.group(1).replace(fb_label, ":unica_country_fallback", 1)
+    + new_body[na_m.end():]
+)
+
+if catch_label:
+    fallback_block = (
+        f"    goto :unica_country_return\n\n"
+        f"    :unica_country_fallback\n"
+        f"    :try_start_unica_country\n"
+        f"    invoke-virtual {{p0}}, Lcom/samsung/android/server/wifi/ap/SemWifiApServiceImpl;->isRegionFor5GCountry()Z\n\n"
+        f"    move-result {ret_reg}\n"
+        f"    :try_end_unica_country\n"
+        f"    .catchall {{:try_start_unica_country .. :try_end_unica_country}} {catch_label}\n\n"
+        f"    :unica_country_return\n"
+    )
+else:
+    fallback_block = (
+        f"    goto :unica_country_return\n\n"
+        f"    :unica_country_fallback\n"
+        f"    invoke-virtual {{p0}}, Lcom/samsung/android/server/wifi/ap/SemWifiApServiceImpl;->isRegionFor5GCountry()Z\n\n"
+        f"    move-result {ret_reg}\n\n"
+        f"    :unica_country_return\n"
+    )
+
+# Insert right before the original :fb_label anchor.
+fb_m2 = re.search(rf'^    {re.escape(fb_label)}\n', new_body, flags=re.M)
+assert fb_m2
+new_body = new_body[:fb_m2.start()] + fallback_block + new_body[fb_m2.start():]
+
+open(p, "w", encoding="utf-8").write(txt[:m.start()] + hdr + new_body + end + txt[m.end():])
+print(f"Patched supportWifiAp5GBasedOnCountry()Z: fallback {fb_label} -> isRegionFor5GCountry()Z (ret={ret_reg}, catchall={catch_label})")
+PYEOF
         SMALI_PATCH "system" "system/framework/semwifi-service.jar" \
             "smali/com/samsung/android/server/wifi/ap/SemSoftApConfiguration.smali" "replaceall" \
             "SPF_5G_BASEDON_COUNTRY=false" \
