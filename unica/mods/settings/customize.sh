@@ -104,14 +104,8 @@ LOG "- Patching \"$SEARCH_FEATURE_PROVIDER\" in /system/system/priv-app/SecSetti
 SMALI_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
     "$SEARCH_FEATURE_PROVIDER" "replace" \
     'invoke()Ljava/lang/Object;' \
-    'new-instance p0, Lcom/android/settingslib/search/SearchIndexableResourcesMobile;' \
-    'new-instance p0, Lio/mesalabs/unica/search/UnicaSearchIndexableResources;' \
-    > /dev/null
-SMALI_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
-    "$SEARCH_FEATURE_PROVIDER" "replace" \
-    'invoke()Ljava/lang/Object;' \
-    'invoke-direct {p0}, Lcom/android/settingslib/search/SearchIndexableResourcesBase;-><init>()V' \
-    'invoke-direct {p0}, Lio/mesalabs/unica/search/UnicaSearchIndexableResources;-><init>()V' \
+    'return-object p0' \
+    '    invoke-static {p0}, Lio/mesalabs/unica/search/UnicaSearchIndexableResources;->addIndexes(Lcom/android/settingslib/search/SearchIndexableResourcesBase;)V\n\n    return-object p0' \
     > /dev/null
 
 DECODE_APK "system" "system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk"
@@ -120,18 +114,41 @@ TOP_LEVEL_KEYS_COLLECTOR="$(find "$APKTOOL_DIR/system/priv-app/SecSettingsIntell
     -printf '%P\n' -quit)"
 [ "$TOP_LEVEL_KEYS_COLLECTOR" ] || ABORT "TopLevelKeysCollector.smali not found"
 LOG "- Patching \"$TOP_LEVEL_KEYS_COLLECTOR\" in /system/system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk"
-SMALI_PATCH "system" "system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk" \
-    "$TOP_LEVEL_KEYS_COLLECTOR" "replace" \
-    '<init>(Landroid/content/Context;)V' \
-    '.locals 36' \
-    '.locals 37' \
-    > /dev/null
-SMALI_PATCH "system" "system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk" \
-    "$TOP_LEVEL_KEYS_COLLECTOR" "replace" \
-    '<init>(Landroid/content/Context;)V' \
-    'filled-new-array/range {v1 .. v35}, [Ljava/lang/String;' \
-    '    const-string v36, "top_level_unica"\n\n    filled-new-array/range {v1 .. v36}, [Ljava/lang/String;' \
-    > /dev/null
+python3 - "$APKTOOL_DIR/system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk/$TOP_LEVEL_KEYS_COLLECTOR" << 'PYEOF'
+import re, sys
+
+p = sys.argv[1]
+txt = open(p, "r", encoding="utf-8").read()
+m = re.search(
+    r'(\.method[^\n]*<init>\(Landroid/content/Context;\)V\n)(.*?)(^\.end method)',
+    txt,
+    flags=re.M | re.S,
+)
+assert m, f"<init>(Context) not found in {p}"
+hdr, body, end = m.groups()
+if '"top_level_unica"' in body:
+    print("top_level_unica already present in TopLevelKeysCollector")
+    sys.exit(0)
+loc_m = re.search(r'^    \.locals (\d+)$', body, flags=re.M)
+arr_m = re.search(r'^(    filled-new-array/range \{v1 \.\. v(\d+)\}, \[Ljava/lang/String;)$', body, flags=re.M)
+assert loc_m and arr_m, f"Expected .locals and filled-new-array/range in TopLevelKeysCollector.<init>:\n{body}"
+num_locals = int(loc_m.group(1))
+last_reg = int(arr_m.group(2))
+new_reg = last_reg + 1
+body = (
+    body[:arr_m.start()]
+    + f'    const-string v{new_reg}, "top_level_unica"\n\n'
+    + f'    filled-new-array/range {{v1 .. v{new_reg}}}, [Ljava/lang/String;'
+    + body[arr_m.end():]
+)
+if new_reg >= num_locals:
+    new_locals = new_reg + 1
+    body = re.sub(r'^    \.locals \d+$', f'    .locals {new_locals}', body, count=1, flags=re.M)
+    print(f"Patched TopLevelKeysCollector: locals {num_locals}->{new_locals}, array v1..v{last_reg}->v{new_reg}")
+else:
+    print(f"Patched TopLevelKeysCollector: locals kept at {num_locals}, array v1..v{last_reg}->v{new_reg}")
+open(p, "w", encoding="utf-8").write(txt[:m.start()] + hdr + body + end + txt[m.end():])
+PYEOF
 
 # Show Vulkan renderer toggle if required
 if [[ "$(GET_PROP "ro.hwui.use_vulkan")" != "true" ]]; then
