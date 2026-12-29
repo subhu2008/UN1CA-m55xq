@@ -27,6 +27,111 @@ BUILD()
 
     LOG "- Building ${INPUT_FILE//$WORK_DIR/}"
 
+    # Samsung One UI 8.5 framework.jar leaves classes.dex near the 65535 DEX
+    # method_ids ceiling; UN1CA's hooks can push smali/ just over (e.g. 65537).
+    # Automatically spill high-level android/* subpackages into a new
+    # smali_classes<N>/ dex (same BootClassLoader) when smali/ exceeds 64500.
+    if [[ "$FILE" == "system/framework/framework.jar" ]] && [ -d "$OUTPUT_PATH/smali" ]; then
+        python3 - "$OUTPUT_PATH" << 'PYEOF'
+import os, re, shutil, sys
+
+root = sys.argv[1]
+smali_dir = os.path.join(root, "smali")
+TARGET_LIMIT = 64500
+PREFERRED_SUBPKGS = [
+    "android/printservice",
+    "android/print",
+    "android/gesture",
+    "android/companion",
+    "android/adservices",
+    "android/speech",
+    "android/transition",
+    "android/webkit",
+    "android/telecom",
+    "android/accounts",
+    "android/accessibilityservice",
+]
+
+CLS_RE = re.compile(r'^\.class\s+.*?\s+(L[^;]+;)', re.M)
+DEF_RE = re.compile(r'^\.method\s+.*?\s+([^\s(]+\([^)]*\)\S+)', re.M)
+INV_RE = re.compile(r'invoke-[a-z/]+\s+\{[^}]*\},\s+(L[^;]+;->[^\s(]+\([^)]*\)\S+)')
+
+def file_method_ids(path):
+    txt = open(path, "r", encoding="utf-8", errors="ignore").read()
+    ids = set()
+    cm = CLS_RE.search(txt)
+    if cm:
+        cls = cm.group(1)
+        for m in DEF_RE.finditer(txt):
+            ids.add(f"{cls}->{m.group(1)}")
+    for m in INV_RE.finditer(txt):
+        ids.add(m.group(1))
+    return ids
+
+def scan_dir(base):
+    per_file = {}
+    all_ids = set()
+    for cur, _, files in os.walk(base):
+        for fn in files:
+            if fn.endswith(".smali"):
+                fp = os.path.join(cur, fn)
+                ids = file_method_ids(fp)
+                per_file[fp] = ids
+                all_ids.update(ids)
+    return per_file, all_ids
+
+per_file, all_ids = scan_dir(smali_dir)
+before = len(all_ids)
+print(f"framework.jar smali/ method_ids: {before}")
+if before <= TARGET_LIMIT:
+    sys.exit(0)
+
+# Pick next free smali_classes<N> index.
+max_idx = 1
+for entry in os.listdir(root):
+    m = re.match(r'^smali_classes(\d+)$', entry)
+    if m and os.path.isdir(os.path.join(root, entry)):
+        max_idx = max(max_idx, int(m.group(1)))
+dest_dex = os.path.join(root, f"smali_classes{max_idx + 1}")
+os.makedirs(dest_dex, exist_ok=True)
+dest_ids = set()
+
+moved_pkgs = []
+for sub in PREFERRED_SUBPKGS:
+    if len(all_ids) <= TARGET_LIMIT:
+        break
+    src_sub = os.path.join(smali_dir, sub)
+    if not os.path.isdir(src_sub):
+        continue
+    sub_files = [fp for fp in per_file if fp.startswith(src_sub + os.sep)]
+    if not sub_files:
+        continue
+    sub_ids = set()
+    for fp in sub_files:
+        sub_ids.update(per_file[fp])
+    if len(dest_ids | sub_ids) > 60000:
+        continue
+    dst_sub = os.path.join(dest_dex, sub)
+    os.makedirs(os.path.dirname(dst_sub), exist_ok=True)
+    shutil.move(src_sub, dst_sub)
+    moved_pkgs.append(f"{sub} ({len(sub_files)} files)")
+    for fp in sub_files:
+        del per_file[fp]
+    dest_ids.update(sub_ids)
+    # Recompute remaining smali/ method_ids cleanly.
+    all_ids = set()
+    for ids in per_file.values():
+        all_ids.update(ids)
+    print(f"Moved {sub} -> {os.path.basename(dest_dex)}/; smali/ now has {len(all_ids)} method_ids")
+
+if len(all_ids) > 65500:
+    raise RuntimeError(
+        f"framework.jar smali/ still has {len(all_ids)} method_ids after moving {moved_pkgs}"
+    )
+print(f"Rebalanced framework.jar: smali/ {before} -> {len(all_ids)} method_ids ({os.path.basename(dest_dex)}/ has {len(dest_ids)})")
+PYEOF
+    fi
+
     # Copy original META-INF
     mkdir -p "$OUTPUT_PATH/build/apk"
     cp -a "$OUTPUT_PATH/original/META-INF" "$OUTPUT_PATH/build/apk/META-INF"
