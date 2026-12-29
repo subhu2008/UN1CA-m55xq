@@ -180,10 +180,26 @@ python3 - "$WORK_DIR/system/system/bin/vold" << 'PYEOF'
 import sys
 p = sys.argv[1]
 data = bytearray(open(p, "rb").read())
-off = 0x58658
-assert data[off:off+16] == bytes.fromhex("60000054400080520200001420008052"), f"Unexpected bytes at {hex(off)}"
-data[off+4:off+8] = bytes.fromhex("20008052")
-open(p, "wb").write(data)
+orig = bytes.fromhex("60000054400080520200001420008052")
+patched = bytes.fromhex("60000054200080520200001420008052")
+if patched in data and data.count(orig) == 0:
+    print(f"vold already patched")
+    sys.exit(0)
+hits = []
+start = 0
+while True:
+    idx = data.find(orig, start)
+    if idx == -1:
+        break
+    hits.append(idx)
+    start = idx + 4
+if len(hits) == 1:
+    off = hits[0]
+    print(f"Patching vold STRONGBOX->TEE at {hex(off)}")
+    data[off+4:off+8] = bytes.fromhex("20008052")
+    open(p, "wb").write(data)
+else:
+    raise AssertionError(f"Expected 1 vold STRONGBOX pattern, found {len(hits)}: {[hex(h) for h in hits]}")
 PYEOF
 SET_PROP "system" "media.extractor.sec.dolby-lib-version" "3.10"
 if [ -f "$WORK_DIR/system/system/etc/public.libraries-audio.samsung.txt" ]; then
@@ -440,7 +456,7 @@ txt = open(p).read()
 
 old_call = "    invoke-static {v1}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I"
 new_call = "    invoke-static {v1}, Lcom/android/systemui/settings/brightness/BrightnessObserver;->safeParseInt(Ljava/lang/String;)I"
-assert txt.count(old_call) == 1, f"Expected one parseInt call, got {txt.count(old_call)}"
+assert txt.count(old_call) == 1, f"Expected one parseInt call in {p}, got {txt.count(old_call)}"
 txt = txt.replace(old_call, new_call, 1)
 
 helper = """.method private static safeParseInt(Ljava/lang/String;)I
@@ -471,7 +487,7 @@ helper = """.method private static safeParseInt(Ljava/lang/String;)I
 .end method
 
 """
-assert txt.count("# virtual methods\n") == 1, "Expected one virtual methods section"
+assert txt.count("# virtual methods\n") == 1, f"Expected one virtual methods section in {p}"
 txt = txt.replace("# virtual methods\n", helper + "# virtual methods\n", 1)
 open(p, "w").write(txt)
 PYEOF
@@ -496,7 +512,7 @@ new = """    int-to-float v1, v2
     const v1, 0x3f19999a    # 0.6f
 
     mul-float v11, v11, v1"""
-assert txt.count(old) == 1, f"Expected one v11 corner radius calc, got {txt.count(old)}"
+assert txt.count(old) == 1, f"Expected one v11 corner radius calc in {p}, got {txt.count(old)}"
 txt = txt.replace(old, new, 1)
 open(p, "w").write(txt)
 PYEOF
