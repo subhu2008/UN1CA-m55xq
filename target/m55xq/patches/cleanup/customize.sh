@@ -28,6 +28,13 @@ fi
 # libhermes_cred.so and lacks nwd_jdm_key_init, so keymint-service fails to link and
 # keystore2 (and vold/FBE) never comes up. Put the stock M55/F55 blobs back.
 TARGET_FIRMWARE_PATH="$(cut -d "/" -f 1,2 -s <<< "$TARGET_FIRMWARE" | tr "/" "_")"
+SOURCE_ONEUI_VER="$(GET_PROP "system" "ro.build.version.oneui" 2> /dev/null || true)"
+TARGET_ONEUI_VER="$(GET_PROP "$FW_DIR/$TARGET_FIRMWARE_PATH/system/system/build.prop" "ro.build.version.oneui" 2> /dev/null || true)"
+ONEUI_ABI_MATCH=true
+if [ -n "$SOURCE_ONEUI_VER" ] && [ -n "$TARGET_ONEUI_VER" ] && [ "$SOURCE_ONEUI_VER" != "$TARGET_ONEUI_VER" ]; then
+    ONEUI_ABI_MATCH=false
+    LOG "- Source One UI ($SOURCE_ONEUI_VER) != target One UI ($TARGET_ONEUI_VER); skipping ABI-sensitive target system binary/lib/APEX overrides"
+fi
 for f in "lib/libsecfr_engine.so" "lib64/libhwvault.so" "lib64/libsecfr_engine.so" \
         "lib64/libskeymint_cli.so" "lib64/hw/gatekeeper.mdfpp.so"; do
     if [ -f "$FW_DIR/$TARGET_FIRMWARE_PATH/vendor/$f" ]; then
@@ -131,8 +138,12 @@ for cam_lib in \
     ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/$cam_lib" 0 0 644 "u:object_r:system_lib_file:s0"
 done
 
-# Use stock M55 Bluetooth APEX (same SDK 36, built for vendor.samsung.hardware.bluetooth.audio@2.1)
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/apex/com.android.bt.apex" 0 0 644 "u:object_r:system_file:s0"
+if $ONEUI_ABI_MATCH; then
+    # Use stock M55 Bluetooth APEX (same One UI ABI, built for vendor.samsung.hardware.bluetooth.audio@2.1)
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/apex/com.android.bt.apex" 0 0 644 "u:object_r:system_file:s0"
+else
+    LOG "- Keeping source com.android.bt.apex on mismatched One UI ABI ($SOURCE_ONEUI_VER vs $TARGET_ONEUI_VER)"
+fi
 
 # Use stock M55 BiometricSetting (JDM optical FOD without /sys/class/lcd/panel)
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/BiometricSetting/BiometricSetting.apk" 0 0 644 "u:object_r:system_file:s0"
@@ -140,30 +151,32 @@ ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/BiometricSetting/Bi
 # Use stock M55 BlueLightFilter (Eye Comfort toggle compatible with MDNIE_MODE=0 / ColorDisplayManager)
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/BlueLightFilter/BlueLightFilter.apk" 0 0 644 "u:object_r:system_file:s0"
 
-# Use stock M55 audio effects model, SoundAlive_B, SoundBooster, Dolby DAP, and server-side audio stack
+# Use stock M55 audio effects model and SoundAlive_B
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/etc/audio_effects.xml" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/etc/audio_effects_common.conf" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/etc/audio_effects_model.xml" 0 0 644 "u:object_r:system_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/SoundAlive_B/SoundAlive_B.apk" 0 0 644 "u:object_r:system_file:s0"
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/bin/audioserver" 0 2000 755 "u:object_r:audioserver_exec:s0"
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libaudiosaplus_sec.so" 0 0 644 "u:object_r:system_lib_file:s0"
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libsamsungSoundbooster_plus.so" 0 0 644 "u:object_r:system_lib_file:s0"
-for aud_lib in \
-    android.media.audiopolicy-aconfig-cc.so audioflinger-aidl-cpp.so \
-    audiopolicy-aidl-cpp.so audiopolicy-types-aidl-cpp.so \
-    effect-aidl-cpp.so lib_soundaliveresampler.so \
-    libaudioflinger.so libaudioflinger_datapath.so libaudioflinger_fastpath.so \
-    libaudioflinger_timing.so libaudioflinger_utils.so libaudiohal.so \
-    libaudiohal@6.0.so libaudiohal@7.0.so libaudiohal@7.1.so libaudiohal@aidl.so \
-    libaudiohal_deathhandler.so libaudiopolicy.so libaudiopolicycomponents.so \
-    libaudiopolicyenginedefault.so libaudiopolicymanagerdefault.so \
-    libcorefx.so liblegacyeffects.so libparam_A55_250328.so \
-    libsecaudiohal.so libsecaudiohal@1.0.so libsecaudiohalproxy_system.so \
-    libsecaudioinfo.so libswdap_legacy.so libvoicechanger.so libvolumemonitor_score.so; do
-    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/$aud_lib" 0 0 644 "u:object_r:system_lib_file:s0"
-done
-# Prevent EffectStageModule::doLazyInit() from retrying missing VoiceBooster every 10ms on A2DP
-python3 - "$WORK_DIR/system/system/lib64/libcorefx.so" << 'PYEOF'
+if $ONEUI_ABI_MATCH; then
+    # Use stock M55 server-side audio stack only when source and target One UI ABIs match
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/bin/audioserver" 0 2000 755 "u:object_r:audioserver_exec:s0"
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libaudiosaplus_sec.so" 0 0 644 "u:object_r:system_lib_file:s0"
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libsamsungSoundbooster_plus.so" 0 0 644 "u:object_r:system_lib_file:s0"
+    for aud_lib in \
+        android.media.audiopolicy-aconfig-cc.so audioflinger-aidl-cpp.so \
+        audiopolicy-aidl-cpp.so audiopolicy-types-aidl-cpp.so \
+        effect-aidl-cpp.so lib_soundaliveresampler.so \
+        libaudioflinger.so libaudioflinger_datapath.so libaudioflinger_fastpath.so \
+        libaudioflinger_timing.so libaudioflinger_utils.so libaudiohal.so \
+        libaudiohal@6.0.so libaudiohal@7.0.so libaudiohal@7.1.so libaudiohal@aidl.so \
+        libaudiohal_deathhandler.so libaudiopolicy.so libaudiopolicycomponents.so \
+        libaudiopolicyenginedefault.so libaudiopolicymanagerdefault.so \
+        libcorefx.so liblegacyeffects.so libparam_A55_250328.so \
+        libsecaudiohal.so libsecaudiohal@1.0.so libsecaudiohalproxy_system.so \
+        libsecaudioinfo.so libswdap_legacy.so libvoicechanger.so libvolumemonitor_score.so; do
+        ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/$aud_lib" 0 0 644 "u:object_r:system_lib_file:s0"
+    done
+    # Prevent EffectStageModule::doLazyInit() from retrying missing VoiceBooster every 10ms on A2DP
+    python3 - "$WORK_DIR/system/system/lib64/libcorefx.so" << 'PYEOF'
 import sys
 p = sys.argv[1]
 data = bytearray(open(p, "rb").read())
@@ -172,6 +185,9 @@ for off in (0x1f4f8, 0x1fe78):
     data[off:off+8] = bytes.fromhex("880000347f060739")
 open(p, "wb").write(data)
 PYEOF
+else
+    LOG "- Keeping source audioserver and audio C++/AIDL libs on mismatched One UI ABI ($SOURCE_ONEUI_VER vs $TARGET_ONEUI_VER)"
+fi
 
 # Force KeyStorage::storeKey/retrieveKey to use TRUSTED_ENVIRONMENT (1) instead of STRONGBOX (2)
 # for "secret" pass_storage keys; m55xq has no StrongBox so keystore2 returns HARDWARE_TYPE_UNAVAILABLE (-68)
@@ -259,18 +275,26 @@ ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libnfc_vendor_extn.so"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/android.hardware.secure_element@1.0.so" 0 0 644 "u:object_r:system_lib_file:s0"
 SET_PROP "vendor" "ro.vendor.nfc.feature.chipname" "SLSI"
 
-# DeX touchpad & second display swipe fix (M55 inputflinger + inputreader)
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libinputflinger.so" 0 0 644 "u:object_r:system_lib_file:s0"
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libinputreader.so" 0 0 644 "u:object_r:system_lib_file:s0"
+# DeX touchpad & second display swipe fix (M55 inputflinger + inputreader; only on matching One UI ABI)
+if $ONEUI_ABI_MATCH; then
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libinputflinger.so" 0 0 644 "u:object_r:system_lib_file:s0"
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libinputreader.so" 0 0 644 "u:object_r:system_lib_file:s0"
+else
+    LOG "- Keeping source libinputflinger.so and libinputreader.so on mismatched One UI ABI ($SOURCE_ONEUI_VER vs $TARGET_ONEUI_VER)"
+fi
 
 # NFC tag system dispatch fix (M55 Tag.apk)
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/priv-app/Tag/Tag.apk" 0 0 644 "u:object_r:system_file:s0"
 
 # M55 Camera document scan / noteengine libs + cameraserver + client/metadata libs
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/bin/cameraserver" 0 2000 755 "u:object_r:cameraserver_exec:s0"
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera_metadata.so" 0 0 644 "u:object_r:system_lib_file:s0"
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera_client.so" 0 0 644 "u:object_r:system_lib_file:s0"
-ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera2ndk.so" 0 0 644 "u:object_r:system_lib_file:s0"
+if $ONEUI_ABI_MATCH; then
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/bin/cameraserver" 0 2000 755 "u:object_r:cameraserver_exec:s0"
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera_metadata.so" 0 0 644 "u:object_r:system_lib_file:s0"
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera_client.so" 0 0 644 "u:object_r:system_lib_file:s0"
+    ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libcamera2ndk.so" 0 0 644 "u:object_r:system_lib_file:s0"
+else
+    LOG "- Keeping source cameraserver and camera client/metadata libs on mismatched One UI ABI ($SOURCE_ONEUI_VER vs $TARGET_ONEUI_VER)"
+fi
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libnoteengine.so" 0 0 644 "u:object_r:system_lib_file:s0"
 ADD_TO_WORK_DIR "$TARGET_FIRMWARE" "system" "system/lib64/libnoteengine_jni.so" 0 0 644 "u:object_r:system_lib_file:s0"
 
@@ -491,6 +515,7 @@ assert txt.count("# virtual methods\n") == 1, f"Expected one virtual methods sec
 txt = txt.replace("# virtual methods\n", helper + "# virtual methods\n", 1)
 open(p, "w").write(txt)
 PYEOF
+unset SOURCE_ONEUI_VER TARGET_ONEUI_VER ONEUI_ABI_MATCH
 
 # Reduce Edge Lighting corner radius in DrawEdgeLayout to match M55's less-rounded display corners.
 python3 - "$APKTOOL_DIR/system_ext/priv-app/SystemUI/SystemUI.apk" << 'PYEOF'
@@ -516,6 +541,7 @@ assert txt.count(old) == 1, f"Expected one v11 corner radius calc in {p}, got {t
 txt = txt.replace(old, new, 1)
 open(p, "w").write(txt)
 PYEOF
+unset SOURCE_ONEUI_VER TARGET_ONEUI_VER ONEUI_ABI_MATCH
 
 # Fix stock camera crash with live blur: CameraUtil.setViewBackgroundDrawableColor()
 # unconditionally casts the view background to GradientDrawable, throwing a
@@ -555,3 +581,4 @@ assert txt.count(old_block) == 1, f"Expected one background cast block, got {txt
 txt = txt.replace(old_block, new_block, 1)
 open(p, "w").write(txt)
 PYEOF
+unset SOURCE_ONEUI_VER TARGET_ONEUI_VER ONEUI_ABI_MATCH
