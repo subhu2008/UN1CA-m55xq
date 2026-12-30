@@ -237,9 +237,61 @@ if $SOURCE_BLUETOOTH_SUPPORT_XLNA_CONTROL; then
     if ! $TARGET_BLUETOOTH_SUPPORT_XLNA_CONTROL; then
         DECODE_APK_IN_APEX "$BT_APK"
         LOG "- Applying \"Disable SUPPORT_XLNA_CONTROL support\" to apex_payload/$BT_APK_REL"
-        APPLY_PATCH "system" "$BT_APK_WORK_PATH" \
-            "$MODPATH/xlna/Bluetooth.apk/0001-Disable-SUPPORT_XLNA_CONTROL-support.patch" \
-            > /dev/null
+        if [[ "$BT_APK_REL" == app/Bluetooth@BP2A.*/* ]]; then
+            APPLY_PATCH "system" "$BT_APK_WORK_PATH" \
+                "$MODPATH/xlna/Bluetooth.apk/0001-Disable-SUPPORT_XLNA_CONTROL-support.patch" \
+                > /dev/null
+        else
+            python3 - "$APKTOOL_DIR/system/$BT_APK_REL" << 'PYEOF'
+import os, re, sys
+
+root = sys.argv[1]
+adapter_pat = re.compile(
+    r'\n    iget-object ([vp]\d+), ([vp]\d+), Lcom/android/bluetooth/btservice/AdapterService;->mSensorManager:Landroid/hardware/SensorManager;\n\n'
+    r'    invoke-virtual \{\1, [vp]\d+\}, Landroid/hardware/SensorManager;->getDefaultSensor\(I\)Landroid/hardware/Sensor;\n\n'
+    r'    move-result-object ([vp]\d+)\n\n'
+    r'    iput-object \3, \2, Lcom/android/bluetooth/btservice/AdapterService;->mAccelerSensor:Landroid/hardware/Sensor;\n'
+)
+lna_pat = re.compile(
+    r'(\.method public(?: final)? startLNAControl\(II\)V\n).*?(\.end method)',
+    re.S,
+)
+
+adapter_patched = 0
+lna_patched = 0
+for base, _, files in os.walk(root):
+    if "/smali" not in base:
+        continue
+    for fn in files:
+        if not fn.endswith(".smali"):
+            continue
+        fp = os.path.join(base, fn)
+        rel = os.path.relpath(fp, root)
+        txt = open(fp, "r", encoding="utf-8", errors="ignore").read()
+        changed = False
+        if fn == "AdapterService.smali" and "mAccelerSensor:Landroid/hardware/Sensor;" in txt:
+            new_txt, n = adapter_pat.subn("\n", txt, count=1)
+            if n == 1:
+                txt = new_txt
+                changed = True
+                adapter_patched += 1
+                print(f"Removed mAccelerSensor init in {rel}")
+        if "startLNAControl(II)V" in txt and ".method " in txt:
+            new_txt, n = lna_pat.subn(r"\1    .locals 0\n\n    return-void\n\2", txt, count=1)
+            if n == 1:
+                txt = new_txt
+                changed = True
+                lna_patched += 1
+                print(f"Nullified startLNAControl(II)V in {rel}")
+        if changed:
+            open(fp, "w", encoding="utf-8").write(txt)
+
+if adapter_patched == 0:
+    print("WARNING: mAccelerSensor init block not found in AdapterService.smali; skipping", file=sys.stderr)
+if lna_patched == 0:
+    print("WARNING: startLNAControl(II)V method not found in Bluetooth.apk; skipping", file=sys.stderr)
+PYEOF
+        fi
     fi
 else
     if $TARGET_BLUETOOTH_SUPPORT_XLNA_CONTROL; then
