@@ -1,43 +1,6 @@
 {
   "response": [
     {
-      "datetime": 1798576710,
-      "device": "m55xq",
-      "variant": "m55",
-      "filename": "UN1CA_3.2.1-36d724d_20261229_m55xq-sign.zip",
-      "id": "4994f9bc4a4d41c1de03ace6e364b3f64d29529ab004110369678a8d0e85cd9d",
-      "patch": "2026-09-05",
-      "size": 6892442290,
-      "sha256": "4994f9bc4a4d41c1de03ace6e364b3f64d29529ab004110369678a8d0e85cd9d",
-      "urls": [],
-      "version": "3.2.1-36d724d",
-      "incremental": false,
-      "source_timestamp": 0,
-      "changelog": "Merge sixteen-8.5 (One UI 8.5 / S9210ZHS6DZI1) into sixteen\nscripts: apktool: spill exact failing dex (smali_classes6 + io/mesalabs/unica)\nscripts: apktool: check field/type/method IDs and retry-spill on ushort overflow\nscripts: apktool: rebalance framework.jar smali/ when exceeding 64500 methods\nunica: setupwizard: move legacy disclaimer patch out of auto-apply smali/\nunica: settings: add static addIndexes hook and dynamic TopLevelKeysCollector\nunica: mods: sync One UI 8.5 dynamic lookups and blocklist/deknox fixes\nunica: saiv: guard source model lookups and handle versioned MIDAS names\nunica: wifi: dynamically patch 5GHz hotspot country fallback\nunica: product_feature: detect RIL_FEATURES list dynamically\nunica: product_feature: locate gamemanager HFR class dynamically (VrrManager)\nunica: product_feature: patch RefreshRateConfig and HFR lambda dynamically\ndocs: credit ArtisanROM for One UI 8.5 patches [skip ci]\nunica: qssi: enable native One UI 8.5 fingerprint UI and modern mDNIe service\nunica: virtual_vib: use dynamic Android 16 disable_native.sh for m55xq\nunica: product_feature: silence SC2016 on literal smali inner-class name\nunica: sync One UI 8.5 (sixteen-qpr2) patches from ArtisanROM\nunica: qssi: pin SM-S9210 to true One UI 8.5 (S9210ZHS6DZI1) instead of OS17\ndocs: credit Ravindu Deshan for Droidspaces\nm55xq: bundle UnicaOTA 1.9.2 and ensure /data/cache/unica_ota permissions\nm55xq: add Droidspaces system app and init daemon patch\nunica: miscs: patch vendor mismatch dynamically and pause ota on sixteen-8.5\nci: re-enable incremental OTA publishing for f55\nunica: patches: miscs: locate RescueParty.smali dynamically across smali dexes\nunica: patches: dvfs: locate R8-obfuscated SDHMS SSRM Feature class dynamically\ntarget: m55xq: warn instead of aborting on moved SystemUI smali in 8.5 probe\ntarget: m55xq: scan vold STRONGBOX pattern dynamically and pin S9210ZHS6EZK1\ntest: unpin SM-S9210 source for One UI 8.5 on f55 (keep CYL1 HALs)",
-      "parts": [
-        {
-          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798576710/UN1CA_3.2.1-36d724d_20261229_m55xq-sign.zip.001",
-          "size": 1992294400,
-          "sha256": "29cd886835e8fed8a8a0f401f09047cff6f8e4c5b4cb3901b3fcaffc8a310d06"
-        },
-        {
-          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798576710/UN1CA_3.2.1-36d724d_20261229_m55xq-sign.zip.002",
-          "size": 1992294400,
-          "sha256": "715201ee2e6b4b0d8a674b6658f86b31e31ab1d256b5d50f0f16cdd3c2eede67"
-        },
-        {
-          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798576710/UN1CA_3.2.1-36d724d_20261229_m55xq-sign.zip.003",
-          "size": 1992294400,
-          "sha256": "a5d15405927c281ec6a82afd72f4d508938c3da25d2b8ba73728600cc7908206"
-        },
-        {
-          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-m55-1798576710/UN1CA_3.2.1-36d724d_20261229_m55xq-sign.zip.004",
-          "size": 915559090,
-          "sha256": "ac51991ef1b68e1b3e42599c0f8221403ff244bb056857cea2ef713b111dd4e2"
-        }
-      ]
-    },
-    {
       "datetime": 1798394098,
       "device": "m55xq",
       "variant": "m55",
