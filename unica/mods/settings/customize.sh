@@ -19,38 +19,25 @@ SMALI_PATCH "system" "system/framework/framework.jar" \
     > /dev/null
 
 DECODE_APK "system" "system/priv-app/SecSettings/SecSettings.apk"
-SECSETTINGS_APK="$APKTOOL_DIR/system/priv-app/SecSettings/SecSettings.apk"
 
 # Disable stock OTA references
 if [ ! -f "$WORK_DIR/system/system/priv-app/ChoiDujour/ChoiDujour.apk" ]; then
-    SOFTWARE_UPDATE_UTILS="$(find "$SECSETTINGS_APK" \
-        -type f -path '*/com/samsung/android/settings/softwareupdate/SoftwareUpdateUtils.smali' -printf '%P\n' -quit)"
-    [ "$SOFTWARE_UPDATE_UTILS" ] || ABORT "SoftwareUpdateUtils.smali not found"
     SMALI_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
-        "$SOFTWARE_UPDATE_UTILS" "return" \
+        "smali_classes3/com/samsung/android/settings/softwareupdate/SoftwareUpdateUtils.smali" "return" \
         'isOTAUpgradeAllowed(Landroid/content/Context;)Z' \
         'false'
-    unset SOFTWARE_UPDATE_UTILS
 fi
 
 # Always show One UI minor version
-ONEUI_VERSION_CONTROLLER="$(find "$SECSETTINGS_APK" -type f \
-    -path '*/com/samsung/android/settings/deviceinfo/softwareinfo/OneUIVersionPreferenceController.smali' \
-    -printf '%P\n' -quit)"
-[ "$ONEUI_VERSION_CONTROLLER" ] || ABORT "OneUIVersionPreferenceController.smali not found"
 SMALI_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
-    "$ONEUI_VERSION_CONTROLLER" "replace" \
+    "smali_classes4/com/samsung/android/settings/deviceinfo/softwareinfo/OneUIVersionPreferenceController.smali" "replace" \
     'isDeviceWithMicroVersion()Z' \
     'move-result p0' \
     'const/4 p0, 0x1'
 
 # Show real device model number
-MODEL_NAME_GETTER="$(find "$SECSETTINGS_APK" -type f \
-    -path '*/com/samsung/android/settings/deviceinfo/aboutphone/ModelNameGetter.smali' \
-    -printf '%P\n' -quit)"
-[ "$MODEL_NAME_GETTER" ] || ABORT "ModelNameGetter.smali not found"
 SMALI_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
-    "$MODEL_NAME_GETTER" "replace" \
+    "smali_classes4/com/samsung/android/settings/deviceinfo/aboutphone/ModelNameGetter.smali" "replace" \
     'getModelName()Ljava/lang/String;' \
     'ro.product.model' \
     'ro.boot.em.model'
@@ -86,77 +73,46 @@ while IFS= read -r f; do
 done < <(find "$MODPATH/SecSettings.apk" -type f)
 
 # Add UN1CA Settings SearchIndexableData registrations
-SEARCH_INDEXABLE_RESOURCES="$(find "$SECSETTINGS_APK" -type f \
-    -path '*/com/android/settingslib/search/SearchIndexableResourcesMobile.smali' -printf '%P\n' -quit)"
-# shellcheck disable=SC2016
-SEARCH_FEATURE_PROVIDER="$(find "$SECSETTINGS_APK" -type f \
-    -path '*/com/android/settings/search/SearchFeatureProviderImpl$$ExternalSyntheticLambda0.smali' \
-    -printf '%P\n' -quit)"
-[ "$SEARCH_INDEXABLE_RESOURCES" ] || ABORT "SearchIndexableResourcesMobile.smali not found"
-[ "$SEARCH_FEATURE_PROVIDER" ] || ABORT "SearchFeatureProviderImpl lambda not found"
-LOG "- Patching \"$SEARCH_INDEXABLE_RESOURCES\" in /system/system/priv-app/SecSettings.apk"
+LOG "- Patching \"smali/com/android/settingslib/search/SearchIndexableResourcesMobile.smali\" in /system/system/priv-app/SecSettings.apk"
 SMALI_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
-    "$SEARCH_INDEXABLE_RESOURCES" "replaceall" \
+    "smali/com/android/settingslib/search/SearchIndexableResourcesMobile.smali" "replaceall" \
     '.class public final Lcom/android/settingslib/search/SearchIndexableResourcesMobile;' \
     '.class public Lcom/android/settingslib/search/SearchIndexableResourcesMobile;' \
     > /dev/null
-LOG "- Patching \"$SEARCH_FEATURE_PROVIDER\" in /system/system/priv-app/SecSettings.apk"
+LOG "- Patching \"smali/com/android/settings/search/SearchFeatureProviderImpl\$\$ExternalSyntheticLambda0.smali\" in /system/system/priv-app/SecSettings.apk"
 SMALI_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
-    "$SEARCH_FEATURE_PROVIDER" "replace" \
+    "smali/com/android/settings/search/SearchFeatureProviderImpl\$\$ExternalSyntheticLambda0.smali" "replace" \
     'invoke()Ljava/lang/Object;' \
-    'return-object p0' \
-    '    invoke-static {p0}, Lio/mesalabs/unica/search/UnicaSearchIndexableResources;->addIndexes(Lcom/android/settingslib/search/SearchIndexableResourcesBase;)V\n\n    return-object p0' \
+    'new-instance p0, Lcom/android/settingslib/search/SearchIndexableResourcesMobile;' \
+    'new-instance p0, Lio/mesalabs/unica/search/UnicaSearchIndexableResources;' \
+    > /dev/null
+SMALI_PATCH "system" "system/priv-app/SecSettings/SecSettings.apk" \
+    "smali/com/android/settings/search/SearchFeatureProviderImpl\$\$ExternalSyntheticLambda0.smali" "replace" \
+    'invoke()Ljava/lang/Object;' \
+    'invoke-direct {p0}, Lcom/android/settingslib/search/SearchIndexableResourcesBase;-><init>()V' \
+    'invoke-direct {p0}, Lio/mesalabs/unica/search/UnicaSearchIndexableResources;-><init>()V' \
     > /dev/null
 
 DECODE_APK "system" "system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk"
-TOP_LEVEL_KEYS_COLLECTOR="$(find "$APKTOOL_DIR/system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk" \
-    -type f -path '*/com/samsung/android/settings/intelligence/search/categorizing/TopLevelKeysCollector.smali' \
-    -printf '%P\n' -quit)"
-[ "$TOP_LEVEL_KEYS_COLLECTOR" ] || ABORT "TopLevelKeysCollector.smali not found"
-LOG "- Patching \"$TOP_LEVEL_KEYS_COLLECTOR\" in /system/system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk"
-python3 - "$APKTOOL_DIR/system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk/$TOP_LEVEL_KEYS_COLLECTOR" << 'PYEOF'
-import re, sys
-
-p = sys.argv[1]
-txt = open(p, "r", encoding="utf-8").read()
-m = re.search(
-    r'(\.method[^\n]*<init>\(Landroid/content/Context;\)V\n)(.*?)(^\.end method)',
-    txt,
-    flags=re.M | re.S,
-)
-assert m, f"<init>(Context) not found in {p}"
-hdr, body, end = m.groups()
-if '"top_level_unica"' in body:
-    print("top_level_unica already present in TopLevelKeysCollector")
-    sys.exit(0)
-loc_m = re.search(r'^    \.locals (\d+)$', body, flags=re.M)
-arr_m = re.search(r'^(    filled-new-array/range \{v1 \.\. v(\d+)\}, \[Ljava/lang/String;)$', body, flags=re.M)
-assert loc_m and arr_m, f"Expected .locals and filled-new-array/range in TopLevelKeysCollector.<init>:\n{body}"
-num_locals = int(loc_m.group(1))
-last_reg = int(arr_m.group(2))
-new_reg = last_reg + 1
-body = (
-    body[:arr_m.start()]
-    + f'    const-string v{new_reg}, "top_level_unica"\n\n'
-    + f'    filled-new-array/range {{v1 .. v{new_reg}}}, [Ljava/lang/String;'
-    + body[arr_m.end():]
-)
-if new_reg >= num_locals:
-    new_locals = new_reg + 1
-    body = re.sub(r'^    \.locals \d+$', f'    .locals {new_locals}', body, count=1, flags=re.M)
-    print(f"Patched TopLevelKeysCollector: locals {num_locals}->{new_locals}, array v1..v{last_reg}->v{new_reg}")
-else:
-    print(f"Patched TopLevelKeysCollector: locals kept at {num_locals}, array v1..v{last_reg}->v{new_reg}")
-open(p, "w", encoding="utf-8").write(txt[:m.start()] + hdr + body + end + txt[m.end():])
-PYEOF
+LOG "- Patching \"smali_classes2/com/samsung/android/settings/intelligence/search/categorizing/TopLevelKeysCollector.smali\" in /system/system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk"
+SMALI_PATCH "system" "system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk" \
+    "smali_classes2/com/samsung/android/settings/intelligence/search/categorizing/TopLevelKeysCollector.smali" "replace" \
+    '<init>(Landroid/content/Context;)V' \
+    '.locals 36' \
+    '.locals 37' \
+    > /dev/null
+SMALI_PATCH "system" "system/priv-app/SecSettingsIntelligence/SecSettingsIntelligence.apk" \
+    "smali_classes2/com/samsung/android/settings/intelligence/search/categorizing/TopLevelKeysCollector.smali" "replace" \
+    '<init>(Landroid/content/Context;)V' \
+    'filled-new-array/range {v1 .. v35}, [Ljava/lang/String;' \
+    '    const-string v36, "top_level_unica"\n\n    filled-new-array/range {v1 .. v36}, [Ljava/lang/String;' \
+    > /dev/null
 
 # Show Vulkan renderer toggle if required
 if [[ "$(GET_PROP "ro.hwui.use_vulkan")" != "true" ]]; then
     SET_PROP "system" "persist.sys.unica.vulkan" "false"
 fi
 
-unset PATCH_INST CONTENT SECSETTINGS_APK \
-    ONEUI_VERSION_CONTROLLER MODEL_NAME_GETTER SEARCH_INDEXABLE_RESOURCES SEARCH_FEATURE_PROVIDER \
-    TOP_LEVEL_KEYS_COLLECTOR
+unset PATCH_INST CONTENT
 
 LOG_STEP_OUT

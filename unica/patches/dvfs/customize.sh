@@ -63,47 +63,12 @@ if [[ "$SOURCE_DVFSAPP_CONFIG_SSRM_POLICY_FILENAME" != "$TARGET_DVFSAPP_CONFIG_S
         EVAL "cp -a \"$MODPATH/assets/siop_default.xml\" \"$APKTOOL_DIR/system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk/assets/ssrm_default.xml\""
     fi
 
-    # com/sec/android/sdhms/util/Feature (R8-obfuscated class name shifts across One UI releases)
-    if [ -f "$APKTOOL_DIR/system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk/smali/U1/w.smali" ]; then
-        SMALI_PATCH "system" "system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk" \
-            "smali/U1/w.smali" "replace" \
-            "<clinit>()V" \
-            "$SOURCE_DVFSAPP_CONFIG_SSRM_POLICY_FILENAME" \
-            "$TARGET_DVFSAPP_CONFIG_SSRM_POLICY_FILENAME"
-    else
-        python3 - \
-            "$APKTOOL_DIR/system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk" \
-            "$SOURCE_DVFSAPP_CONFIG_SSRM_POLICY_FILENAME" \
-            "$TARGET_DVFSAPP_CONFIG_SSRM_POLICY_FILENAME" << 'PYEOF'
-import os, re, sys
-
-root, old_val, new_val = sys.argv[1], sys.argv[2], sys.argv[3]
-needle = f'"{old_val}"'
-patched = []
-mentions = []
-pat = re.compile(r'(\.method[^\n]*<clinit>\(\)V.*?\.end method)', re.S)
-for base, _, files in os.walk(root):
-    if "/smali" not in base and not os.path.basename(base).startswith("smali"):
-        continue
-    for fn in files:
-        if not fn.endswith(".smali"):
-            continue
-        fp = os.path.join(base, fn)
-        txt = open(fp, "r", encoding="utf-8", errors="ignore").read()
-        if needle not in txt:
-            continue
-        rel = os.path.relpath(fp, root)
-        mentions.append(rel)
-        new_txt, n = pat.subn(lambda m: m.group(1).replace(needle, f'"{new_val}"'), txt)
-        if new_txt != txt:
-            open(fp, "w", encoding="utf-8").write(new_txt)
-            patched.append(rel)
-print(f"SDHMS SSRM policy mentions: {mentions}")
-print(f"SDHMS SSRM policy patched: {patched}")
-if not patched:
-    print(f"WARNING: No <clinit> containing {needle} found in SDHMS", file=sys.stderr)
-PYEOF
-    fi
+    # com/sec/android/sdhms/util/Feature
+    SMALI_PATCH "system" "system/priv-app/SamsungDeviceHealthManagerService/SamsungDeviceHealthManagerService.apk" \
+        "smali/U1/w.smali" "replace" \
+        "<clinit>()V" \
+        "$SOURCE_DVFSAPP_CONFIG_SSRM_POLICY_FILENAME" \
+        "$TARGET_DVFSAPP_CONFIG_SSRM_POLICY_FILENAME"
 fi
 
 if [ -f "$SRC_DIR/target/$TARGET_CODENAME/dvfs/siop_model.xml" ]; then
