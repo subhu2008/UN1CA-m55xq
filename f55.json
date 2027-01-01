@@ -1,6 +1,23 @@
 {
   "response": [
     {
+      "datetime": 1798795883,
+      "device": "m55xq",
+      "variant": "f55",
+      "filename": "UN1CA_3.2.1-340959e_20270101_m55xq-f55-INCREMENTAL_1798662224-sign.zip",
+      "id": "9060c77fda783f8294e7962f33927dae0aa2f19898a489a7b6341ecd42cf69c6",
+      "patch": "2026-04-05",
+      "size": 159236419,
+      "sha256": "9060c77fda783f8294e7962f33927dae0aa2f19898a489a7b6341ecd42cf69c6",
+      "urls": [
+        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-f55-1798795883/UN1CA_3.2.1-340959e_20270101_m55xq-f55-INCREMENTAL_1798662224-sign.zip"
+      ],
+      "version": "3.2.1-340959e",
+      "incremental": true,
+      "source_timestamp": 1798662224,
+      "changelog": "m55xq: bundle UnicaOTA 1.10.0 with dedicated signing key for self-updates"
+    },
+    {
       "datetime": 1798662224,
       "device": "m55xq",
       "variant": "f55",
@@ -300,23 +317,6 @@
       "incremental": true,
       "source_timestamp": 1798181887,
       "changelog": "Incremental update to 3.2.1-03d2b08"
-    },
-    {
-      "datetime": 1798181887,
-      "device": "m55xq",
-      "variant": "f55",
-      "filename": "UN1CA_3.2.1-bdc27b6_20261225_m55xq-f55-INCREMENTAL_1798134424-sign.zip",
-      "id": "3a1952c76655f1803384589ea6b4fa2751f50e6af0843fa1a386c18ed8c36b35",
-      "patch": "2026-04-05",
-      "size": 160168986,
-      "sha256": "3a1952c76655f1803384589ea6b4fa2751f50e6af0843fa1a386c18ed8c36b35",
-      "urls": [
-        "https://github.com/subhu2008/UN1CA-m55xq/releases/download/ota-m55xq-f55-1798181887/UN1CA_3.2.1-bdc27b6_20261225_m55xq-f55-INCREMENTAL_1798134424-sign.zip"
-      ],
-      "version": "3.2.1-bdc27b6",
-      "incremental": true,
-      "source_timestamp": 1798134424,
-      "changelog": "Incremental update to 3.2.1-bdc27b6"
     }
   ]
 }
