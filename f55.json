@@ -18,6 +18,43 @@
       "changelog": "m55xq: bundle UnicaOTA 1.10.0 with dedicated signing key for self-updates"
     },
     {
+      "datetime": 1798795883,
+      "device": "m55xq",
+      "variant": "f55",
+      "filename": "UN1CA_3.2.1-340959e_20270101_m55xq-f55-sign.zip",
+      "id": "3898b824f9230248712aaee3900fbebaa63c84a36153cc5a82e3a9359ef4b15f",
+      "patch": "2026-04-05",
+      "size": 6607016129,
+      "sha256": "3898b824f9230248712aaee3900fbebaa63c84a36153cc5a82e3a9359ef4b15f",
+      "urls": [],
+      "version": "3.2.1-340959e",
+      "incremental": false,
+      "source_timestamp": 0,
+      "changelog": "m55xq: bundle UnicaOTA 1.10.0 with dedicated signing key for self-updates",
+      "parts": [
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-f55-1798795883/UN1CA_3.2.1-340959e_20270101_m55xq-f55-sign.zip.001",
+          "size": 1992294400,
+          "sha256": "a89d7b83c2b98ae2f6a95f5faca3e69eac1943afe190efa845365bf6a46de3ae"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-f55-1798795883/UN1CA_3.2.1-340959e_20270101_m55xq-f55-sign.zip.002",
+          "size": 1992294400,
+          "sha256": "b30bf1a4d63895d645f3285bedc0768e1727fd77cc099f2a33d68205e49e9c00"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-f55-1798795883/UN1CA_3.2.1-340959e_20270101_m55xq-f55-sign.zip.003",
+          "size": 1992294400,
+          "sha256": "4c838c1e051902963bc6bb00b488786f7f790788c5eee2e04cdee54b5428d60d"
+        },
+        {
+          "url": "https://github.com/subhu2008/UN1CA-m55xq/releases/download/full-m55xq-f55-1798795883/UN1CA_3.2.1-340959e_20270101_m55xq-f55-sign.zip.004",
+          "size": 630132929,
+          "sha256": "f4927a039364c5c998cbce5a7b041c3588fc76ceb7898c5cc28a5d84fc374111"
+        }
+      ]
+    },
+    {
       "datetime": 1798662224,
       "device": "m55xq",
       "variant": "f55",
