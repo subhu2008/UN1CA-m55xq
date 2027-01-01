@@ -13,8 +13,19 @@ if $ROM_IS_OFFICIAL; then
     CERT_PREFIX="unica"
 fi
 
-LOG "- Signing /system/system/priv-app/UnicaOTA/UnicaOTA.apk with ${CERT_PREFIX}_platform"
-EVAL "signapk \"$SRC_DIR/security/${CERT_PREFIX}_platform.x509.pem\" \"$SRC_DIR/security/${CERT_PREFIX}_platform.pk8\" \"$WORK_DIR/system/system/priv-app/UnicaOTA/UnicaOTA.apk\" \"$WORK_DIR/system/system/priv-app/UnicaOTA/UnicaOTA.apk.signed\"" || return 1
+if [ -f "$SRC_DIR/security/unicaota.x509.pem" ] && [ -f "$SRC_DIR/security/unicaota.pk8" ]; then
+    SIGN_CERT="$SRC_DIR/security/unicaota.x509.pem"
+    SIGN_KEY="$SRC_DIR/security/unicaota.pk8"
+    SIGN_LABEL="unicaota"
+else
+    SIGN_CERT="$SRC_DIR/security/${CERT_PREFIX}_platform.x509.pem"
+    SIGN_KEY="$SRC_DIR/security/${CERT_PREFIX}_platform.pk8"
+    SIGN_LABEL="${CERT_PREFIX}_platform"
+    LOG "! UNICAOTA_KEY_* not available; falling back to ${SIGN_LABEL}"
+fi
+
+LOG "- Signing /system/system/priv-app/UnicaOTA/UnicaOTA.apk with ${SIGN_LABEL}"
+EVAL "signapk \"$SIGN_CERT\" \"$SIGN_KEY\" \"$WORK_DIR/system/system/priv-app/UnicaOTA/UnicaOTA.apk\" \"$WORK_DIR/system/system/priv-app/UnicaOTA/UnicaOTA.apk.signed\"" || return 1
 EVAL "mv -f \"$WORK_DIR/system/system/priv-app/UnicaOTA/UnicaOTA.apk.signed\" \"$WORK_DIR/system/system/priv-app/UnicaOTA/UnicaOTA.apk\"" || return 1
 EVAL "chmod 644 \"$WORK_DIR/system/system/priv-app/UnicaOTA/UnicaOTA.apk\"" || return 1
 
@@ -44,4 +55,4 @@ while IFS= read -r f; do
     fi
 done < <(find "$MODPATH/SecSettings.apk" -type f)
 
-unset CERT_PREFIX PATCH_INST CONTENT
+unset CERT_PREFIX SIGN_CERT SIGN_KEY SIGN_LABEL PATCH_INST CONTENT

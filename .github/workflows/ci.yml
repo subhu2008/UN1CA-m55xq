@@ -89,6 +89,8 @@ jobs:
           PLATFORM_KEY_PEM: ${{ secrets.PLATFORM_KEY_PEM }}
           OTA_KEY_PK8: ${{ secrets.OTA_KEY_PK8 }}
           OTA_KEY_PEM: ${{ secrets.OTA_KEY_PEM }}
+          UNICAOTA_KEY_PK8: ${{ secrets.UNICAOTA_KEY_PK8 }}
+          UNICAOTA_KEY_PEM: ${{ secrets.UNICAOTA_KEY_PEM }}
         run: |
           sudo apt-get update
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -yq \
@@ -115,6 +117,12 @@ jobs:
             printf '%s' "$OTA_KEY_PEM" | base64 --decode > security/unica_ota.x509.pem
           else
             echo "OTA_KEY_* secrets not set, falling back to AOSP test keys"
+          fi
+          if [ -n "$UNICAOTA_KEY_PK8" ] && [ -n "$UNICAOTA_KEY_PEM" ]; then
+            printf '%s' "$UNICAOTA_KEY_PK8" | base64 --decode > security/unicaota.pk8
+            printf '%s' "$UNICAOTA_KEY_PEM" | base64 --decode > security/unicaota.x509.pem
+          else
+            echo "UNICAOTA_KEY_* secrets not set, UnicaOTA will fall back to platform key"
           fi
 
       - name: Set up JDK 17
