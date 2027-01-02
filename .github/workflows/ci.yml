@@ -13,7 +13,7 @@ concurrency:
 
 permissions:
   contents: write
-  actions: read
+  actions: write
 
 jobs:
   shellcheck:
@@ -51,9 +51,218 @@ jobs:
           echo "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
+  prepare-fw:
+    name: Prepare shared caches (tools & firmwares)
+    needs: [shellcheck, generate-matrix]
+    runs-on: ubuntu-24.04
+
+    outputs:
+      tools_key: ${{ steps.keys.outputs.tools_key }}
+      src_key: ${{ steps.keys.outputs.src_key }}
+      src_dir: ${{ steps.keys.outputs.src_dir }}
+      extra_key: ${{ steps.keys.outputs.extra_key }}
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          submodules: 'recursive'
+
+      - name: Free disk space (1/3)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          sudo docker builder prune -a
+
+      - name: Free disk space (2/3)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          preinstalled-runtimes: true
+
+      - name: Free disk space (3/3)
+        uses: rokibhasansagar/slimhub_actions@main
+        with:
+          retain: 'compiler_cmake'
+
+      - name: Set up build environment
+        run: |
+          sudo apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -yq \
+            attr ccache clang ffmpeg gh libbrotli-dev libbz2-dev \
+            libgtest-dev libprotobuf-dev libunwind-dev libpcre2-dev \
+            libzstd-dev lld protobuf-compiler webp zstd
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Generate build config and cache keys
+        id: keys
+        env:
+          TARGET_VARIANT: m55
+        run: |
+          set -euo pipefail
+          source ./buildenv.sh m55xq
+          {
+            echo "DEBUG=$DEBUG"
+            echo "SRC_DIR=$SRC_DIR"
+            echo "OUT_DIR=$OUT_DIR"
+            echo "ODIN_DIR=$ODIN_DIR"
+            echo "FW_DIR=$FW_DIR"
+            echo "TOOLS_DIR=$TOOLS_DIR"
+            echo "APKTOOL_DIR=$APKTOOL_DIR"
+            echo "WORK_DIR=$WORK_DIR"
+            echo "TMP_DIR=$TMP_DIR"
+          } >> "$GITHUB_ENV"
+          sed -e "/Automatically/d" -e "s/\"//g" "$OUT_DIR/config.sh" >> "$GITHUB_ENV"
+          echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
+
+          src_fw="$(sed -n 's/^SOURCE_FIRMWARE="\(.*\)"/\1/p' "$OUT_DIR/config.sh" | head -n1)"
+          src_model="$(echo "$src_fw" | cut -d '/' -f 1)"
+          src_csc="$(echo "$src_fw" | cut -d '/' -f 2)"
+          src_pda="$(echo "$src_fw" | cut -d '/' -f 4)"
+          [ -n "$src_pda" ] || src_pda="latest"
+          src_dir="${src_model}_${src_csc}"
+          src_key="fw-src-${src_dir}-${src_pda}-v1"
+          extra_key="fw-extra-SM-S908E_TUR-v1"
+          tools_hash="$( (cat scripts/build_dependencies.sh; git ls-tree -r HEAD external) | sha256sum | cut -c1-16 )"
+          tools_key="tools-${RUNNER_OS}-${tools_hash}-v1"
+
+          echo "src_dir=${src_dir}" >> "$GITHUB_OUTPUT"
+          echo "src_key=${src_key}" >> "$GITHUB_OUTPUT"
+          echo "extra_key=${extra_key}" >> "$GITHUB_OUTPUT"
+          echo "tools_key=${tools_key}" >> "$GITHUB_OUTPUT"
+          echo "tools_key=${tools_key}"
+          echo "src_key=${src_key}"
+          echo "extra_key=${extra_key}"
+
+      - name: Restore tools cache
+        id: restore-tools
+        uses: actions/cache/restore@v4
+        with:
+          path: out/tools
+          key: ${{ steps.keys.outputs.tools_key }}
+
+      - name: Build dependencies
+        if: steps.restore-tools.outputs.cache-hit != 'true'
+        run: ./scripts/build_dependencies.sh
+
+      - name: Save tools cache
+        if: steps.restore-tools.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: out/tools
+          key: ${{ steps.keys.outputs.tools_key }}
+
+      - name: Prune old tools caches
+        if: steps.restore-tools.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --key "tools-${RUNNER_OS}-" --limit 100 --json id,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[1:] | .[].id' |
+            xargs -r -n1 gh cache delete
+
+      - name: Restore SM-S908E portrait_data cache
+        id: restore-extra
+        uses: actions/cache/restore@v4
+        with:
+          path: .fw_cache/SM-S908E_TUR.tar.zst
+          key: ${{ steps.keys.outputs.extra_key }}
+
+      - name: Prepare SM-S908E portrait_data cache
+        if: steps.restore-extra.outputs.cache-hit != 'true'
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 60
+          max_attempts: 3
+          retry_on: error
+          command: ./scripts/download_fw.sh --ignore-source --ignore-target SM-S908E/TUR/350272251234564
+
+      - name: Extract and prune SM-S908E portrait_data
+        if: steps.restore-extra.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          ./scripts/extract_fw.sh --ignore-source --ignore-target SM-S908E/TUR/350272251234564
+          mkdir -p .fw_cache
+          tar --zstd -cpf .fw_cache/SM-S908E_TUR.tar.zst -C "$FW_DIR" \
+            SM-S908E_TUR/.extracted \
+            SM-S908E_TUR/fs_config-system \
+            SM-S908E_TUR/file_context-system \
+            SM-S908E_TUR/system/system/cameradata/portrait_data
+          du -sh .fw_cache/SM-S908E_TUR.tar.zst
+          rm -rf "$ODIN_DIR/SM-S908E_TUR" "$FW_DIR/SM-S908E_TUR"
+
+      - name: Save SM-S908E portrait_data cache
+        if: steps.restore-extra.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .fw_cache/SM-S908E_TUR.tar.zst
+          key: ${{ steps.keys.outputs.extra_key }}
+
+      - name: Restore source firmware cache
+        id: restore-src
+        uses: actions/cache/restore@v4
+        with:
+          path: .fw_cache/source.tar.zst
+          key: ${{ steps.keys.outputs.src_key }}
+
+      - name: Download source firmware
+        if: steps.restore-src.outputs.cache-hit != 'true'
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 60
+          max_attempts: 3
+          retry_on: error
+          command: ./scripts/download_fw.sh --ignore-target
+
+      - name: Extract and pack source firmware
+        id: pack-src
+        if: steps.restore-src.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          ./scripts/extract_fw.sh --ignore-target
+          mkdir -p .fw_cache
+          tar --zstd -cpf .fw_cache/source.tar.zst -C "$FW_DIR" "${{ steps.keys.outputs.src_dir }}"
+          size_bytes="$(stat -c%s .fw_cache/source.tar.zst)"
+          du -sh .fw_cache/source.tar.zst
+          # Keep headroom under GitHub Actions' 10 GB per-repo cache limit.
+          if [ "$size_bytes" -lt 9126805504 ]; then
+            echo "can_save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Compressed source firmware is ${size_bytes} bytes (>= 8.5 GiB); skipping actions/cache save"
+            echo "can_save=false" >> "$GITHUB_OUTPUT"
+          fi
+          rm -rf "$ODIN_DIR/${{ steps.keys.outputs.src_dir }}" "$FW_DIR/${{ steps.keys.outputs.src_dir }}"
+
+      - name: Save source firmware cache
+        if: steps.restore-src.outputs.cache-hit != 'true' && steps.pack-src.outputs.can_save == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .fw_cache/source.tar.zst
+          key: ${{ steps.keys.outputs.src_key }}
+
+      - name: Prune old source firmware caches
+        if: steps.restore-src.outputs.cache-hit != 'true' && steps.pack-src.outputs.can_save == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --key "fw-src-" --limit 100 --json id,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[1:] | .[].id' |
+            xargs -r -n1 gh cache delete
+
   build:
     name: Build (${{ matrix.name }})
-    needs: [shellcheck, generate-matrix]
+    needs: [shellcheck, generate-matrix, prepare-fw]
     runs-on: ubuntu-24.04
 
     strategy:
@@ -96,7 +305,7 @@ jobs:
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -yq \
             attr ccache clang ffmpeg gh libbrotli-dev libbz2-dev \
             libgtest-dev libprotobuf-dev libunwind-dev libpcre2-dev \
-            libzstd-dev lld protobuf-compiler webp
+            libzstd-dev lld protobuf-compiler webp zstd
           if apt-cache show "linux-modules-extra-$(uname -r)" > /dev/null 2>&1; then
             sudo env DEBIAN_FRONTEND=noninteractive apt-get install -yq "linux-modules-extra-$(uname -r)"
           else
@@ -151,19 +360,71 @@ jobs:
           sed -e "/Automatically/d" -e "s/\"//g" "$OUT_DIR/config.sh" >> "$GITHUB_ENV"
           echo "$TOOLS_DIR/bin" >> "$GITHUB_PATH"
 
+      - name: Restore tools cache
+        id: restore-tools
+        uses: actions/cache/restore@v4
+        with:
+          path: out/tools
+          key: ${{ needs.prepare-fw.outputs.tools_key }}
+
       - name: Build dependencies
+        if: steps.restore-tools.outputs.cache-hit != 'true'
         run: ./scripts/build_dependencies.sh
+
+      - name: Restore SM-S908E portrait_data cache
+        id: restore-extra
+        uses: actions/cache/restore@v4
+        with:
+          path: .fw_cache/SM-S908E_TUR.tar.zst
+          key: ${{ needs.prepare-fw.outputs.extra_key }}
+
+      - name: Restore source firmware cache
+        id: restore-src
+        uses: actions/cache/restore@v4
+        with:
+          path: .fw_cache/source.tar.zst
+          key: ${{ needs.prepare-fw.outputs.src_key }}
+
+      - name: Unpack cached firmwares
+        run: |
+          set -euo pipefail
+          mkdir -p "$FW_DIR"
+          if [ -f .fw_cache/SM-S908E_TUR.tar.zst ]; then
+            tar --zstd -xpf .fw_cache/SM-S908E_TUR.tar.zst -C "$FW_DIR"
+            rm -f .fw_cache/SM-S908E_TUR.tar.zst
+            echo "Restored pruned SM-S908E_TUR portrait_data from cache"
+          fi
+          if [ -f .fw_cache/source.tar.zst ]; then
+            tar --zstd -xpf .fw_cache/source.tar.zst -C "$FW_DIR"
+            rm -f .fw_cache/source.tar.zst
+            echo "Restored ${{ needs.prepare-fw.outputs.src_dir }} from cache"
+          fi
+          rmdir .fw_cache 2>/dev/null || true
 
       - name: Download stock firmwares
         uses: nick-fields/retry@v4
+        env:
+          HAS_CACHED_EXTRA: ${{ steps.restore-extra.outputs.cache-hit }}
         with:
           timeout_minutes: 120
           max_attempts: 3
           retry_on: error
-          command: ./scripts/download_fw.sh
+          command: |
+            if [ "$HAS_CACHED_EXTRA" = "true" ]; then
+              TARGET_EXTRA_FIRMWARES="" ./scripts/download_fw.sh
+            else
+              ./scripts/download_fw.sh
+            fi
 
       - name: Extract stock firmwares
-        run: ./scripts/extract_fw.sh
+        env:
+          HAS_CACHED_EXTRA: ${{ steps.restore-extra.outputs.cache-hit }}
+        run: |
+          if [ "$HAS_CACHED_EXTRA" = "true" ]; then
+            TARGET_EXTRA_FIRMWARES="" ./scripts/extract_fw.sh
+          else
+            ./scripts/extract_fw.sh
+          fi
 
       - name: Build ROM
         run: ./scripts/make_rom.sh -z
